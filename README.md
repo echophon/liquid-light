@@ -121,12 +121,22 @@ buttons in the tray, so the rows always show the dish your tools reach. `S.physi
 solver settings; dye strength and refraction scale that dish's factors in the light path. A save from before this
 gives its one value to every dish.
 
-The panel is a tall strip down the right, 300 px wide, one line per control. It stops just above the tray, however
-tall the tray grows, and fits without scrolling in windows 800 px tall or more.
+Everything you touch is in one column down the right, 292 px wide. The buttons are along its top. The tray sits in
+the lower right corner: the EQ, a row for music and the picture (Track…, Mic, Stop, Picture…, Remove), the tools, the
+dyes, then the dish picker (Upper / Middle / Lower, which the Dish controls follow) and its turntable. Controls opens
+between the two: the dye kit, then Show, Dish and Light under tabs, one at a time, then Detail. It all fits without
+scrolling in windows 720 px tall or more. On a phone the buttons go along the top and the tray along the bottom, with
+the EQ on it while music plays. Controls and its list of keys start open; with Controls open, the tray stays in view
+(H hides everything). Only failures pop up over the projection (a file that won't play, a graphics reset); the tools,
+the dish and the autopilot say nothing when you change them.
+
+**P** saves a print: the projection as it is now, as a PNG at the canvas's full size, without the controls. It is
+taken in the same task as the frame is drawn, since once a frame has been shown the canvas is cleared (WebGL keeps no
+copy, and a WebGPU canvas's texture is gone).
 
 ## A picture on the lamp
 
-Controls → Picture → Load picture… (or drop an image anywhere) lays a picture on the lamp, under the dishes: a sheet of paper lit from
+Picture… in the tray (or drop an image anywhere) lays a picture on the lamp, under the dishes: a sheet of paper lit from
 behind, as on a real light box. `paper.js` bakes it once into what the sheet lets through, and the lamp is multiplied
 by that, so every dish above bends and colours the view of it.
 
@@ -135,7 +145,7 @@ by that, so every dish above bends and colours the view of it.
   as noise and short curved strokes, at the scale of a sheet about 21 cm across.
 - **Ink** filters what the paper lets through, so the print's colours multiply the lamp light: white is glowing
   paper, colours are saturated, and dye in the dish above darkens them further.
-- The sheet lies still while the turntables turn above it, a little out of the camera's focus. Picture size sets
+- The sheet lies still while the turntables turn above it, a little out of the camera's focus. Picture size (under Light) sets
   its longer side, as a fraction of the upper dish; around it the bare lamp shows.
 - It is kept between visits as a JPEG of at most 1600 px, if local storage has room. Remove takes it off.
 
@@ -167,8 +177,8 @@ everything beneath, so the picture and the lower dishes slide as you press. The 
 own picture: its liquid, rim and drops all move over what is underneath (`d.look`; `LL.GLASS.slide` and
 `LL.GLASS.optics`).
 
-The music drives a speaker under the platter, not a beat clock. Each dish hears its own band of it, set in the EQ at
-the top left: the music's live spectrum, with a bell for each dish on the lamp. Drag a dish's handle sideways for the
+The music drives a speaker under the platter, not a beat clock. Each dish hears its own band of it, set in the EQ in
+the tray: the music's live spectrum, with a bell for each dish on the lamp. Drag a dish's handle sideways for the
 band's frequency (25 Hz to 12 kHz) and up or down for its gain (0 to 200%); scroll over it to widen or narrow it
 (0.3 to 4 octaves); double-click to reset it. With the EQ focused, the arrow keys do the same (Shift with up and down
 sets the width), and T picks the dish. Picking a band picks its dish everywhere, as the tray and the Dish tabs do. The

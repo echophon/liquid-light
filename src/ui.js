@@ -34,8 +34,8 @@ LL.boot = (E) => {
     ['stir', 'Stir', '<path d="M20 12a8 8 0 1 1-4-7M16 12a4 4 0 1 1-2-3.500"/><path d="M13 2l3 3-3 3"/>'],
   ];
   const css = (t) => `rgb(${t.map((v) => Math.round(255 * Math.pow(v, 1 / 2.2)))})`;
-  $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" title="${n} (${i + 1})"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>${n}</button>`).join('');
-  $('dyes').innerHTML = LL.DYES.map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}"><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" fill="${css(d.t)}"/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
+  $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" aria-label="${n}" aria-keyshortcuts="${i + 1}"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg><span>${n}</span></button>`).join('');
+  $('dyes').innerHTML = LL.DYES.map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}"><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" fill="${css(d.t)}"/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
   let shownLayers = 0;
   const USES_DYE = ['dye', 'spatter'];   // the oil and water are clear: all the colour is in the dye
   const syncTray = () => {
@@ -58,20 +58,22 @@ LL.boot = (E) => {
   const pct = (v) => `${Math.round(v * 100)}%`, rpm = (v) => Math.abs(v) < .025 ? 'Still' : `${(+v).toFixed(2)} rpm`, sag = (v) => v < .02 ? 'Flat' : pct(v);
   // [key, label, min, max, step, format]. The Dish rows belong to the dish picked in the tabs (the one your tools reach).
   const GROUPS = [
-    ['Picture', [['picSize', 'Size', .3, 1.6, .01, pct]]],
     ['Show', [['energy', 'Autopilot', 0, 1, .01, pct], ['size', 'Pour size', .05, 1, .01, pct], ['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)],
       ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`], ['layers', 'Dishes', 1, 3, 1, (v) => ['One', 'Two', 'Three'][v - 1]]]],
     ['Dish', [['spin', 'Turntable', -2, 2, .05, rpm], ['curve', 'Glass curve', 0, 1, .01, sag], ['heat', 'Lamp heat', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct],
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Feedback', 0, 1, .01, pct],
-      ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct]]],
+      ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct], ['picSize', 'Picture size', .3, 1.6, .01, pct]]],
   ];
   const ROWS = GROUPS.flatMap(([, rows, own]) => rows.map((r) => [...r, !!own]));
   const NAMES = { Top: 'Upper', Middle: 'Middle', Bottom: 'Lower' }, side = () => pose.dish[0].toUpperCase() + pose.dish.slice(1);
   const keyOf = (k, own) => own ? k + side() : k;
-  $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => `<section><div class="head"><h2 id="h-${n}">${n}</h2>${own ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}${n === 'Show' ? '<div class="chips"><button id="song" title="A speaker under the dishes plays whatever you play, and each dish shakes to its own band of it: set them in the EQ at the top left. You can also drop an audio file anywhere.">Play a track</button><button id="mic" hidden>Microphone</button><button id="mute" hidden>Stop</button></div>' : ''}${n === 'Picture' ? '<div class="chips"><button id="pic" title="Lay a picture on the lamp, under the dishes. You can also drop an image anywhere.">Load picture…</button><button id="nopic" hidden>Remove</button></div>' : ''}</div>`
+  // Show, Dish and Light take turns under tabs, so the whole panel fits under the tray without scrolling.
+  const TABBED = ['Show', 'Dish', 'Light']; let group = 'Dish';
+  $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => (n === TABBED[0] ? `<div class="head"><div id="groups" class="tabs wide" role="tablist" aria-label="Controls">${TABBED.map((g) => `<button role="tab" id="tab-${g}" data-group="${g}" aria-controls="g-${g}">${g}</button>`).join('')}</div></div>` : '')
+    + `<section id="g-${n}"${TABBED.includes(n) ? ` role="tabpanel" aria-labelledby="tab-${n}"` : ''}><div class="head"><h2 id="h-${n}"${TABBED.includes(n) ? ' class="tabbed"' : ''}>${n}</h2>${own ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}</div>`
     + rows.map(([k, l, a, b, st]) => `<label for="s-${k}"><span>${l}</span><input id="s-${k}" type="range" min="${a}" max="${b}" step="${st}"><output id="o-${k}"></output></label>`).join('')
-    + (n === 'Show' ? '<p id="track" hidden></p>' : '') + '</section>').join('');
+    + '</section>').join('');
   $('recipes').innerHTML = LL.RECIPES.map((r) => `<option value="${r.name}">${r.name}</option>`).join('');
   $('detail').innerHTML = ['auto', ...E.TIERS.map((t) => t.name)].map((n) => `<option value="${n}">${n === 'auto' ? 'Automatic' : n}</option>`).join('');
   const sync = () => {
@@ -82,20 +84,23 @@ LL.boot = (E) => {
     // One dish on the lamp: nothing to pick. Otherwise a tab for each dish on it.
     const tabs = $('sides'), many = E.dishes.length > 1; tabs.hidden = !many;
     for (const b of tabs.children) { b.hidden = !E.dishes.includes(E[b.dataset.side.toLowerCase()]); const on = b.dataset.side === side(); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
+    for (const g of TABBED) { const on = g === group; $('g-' + g).hidden = !on; const b = $('tab-' + g); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
     $('recipes').value = set.recipe;
     $('auto').setAttribute('aria-pressed', set.auto); $('detail').value = set.detail;
     eqInfo();
   };
   onDish = sync;
   for (const [k, , , , , , own] of ROWS) $('s-' + k).addEventListener('input', (e) => { set[keyOf(k, own)] = +e.target.value; sync(); save(); });
+  $('groups').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { group = b.dataset.group; sync(); } });
+  $('groups').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); group = TABBED[(TABBED.indexOf(group) + d + 3) % 3]; sync(); $('tab-' + group).focus(); });
   $('sides').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose.dish = b.dataset.side.toLowerCase(); syncTray(); });
   $('sides').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$('sides').children].filter((b) => !b.hidden), b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
   $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; set.tablet = S.recipe().tablet; S.freshPlate(); sync(); save(); });
   $('detail').addEventListener('change', (e) => { set.detail = e.target.value; E.setTier(tierOf()); save(); });
   $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { recipe: set.recipe, tablet: S.recipe().tablet }); E.setTier(tierOf()); sync(); save(); });
   const act = {
-    auto() { set.auto = !set.auto; sync(); save(); note(set.auto ? 'Autopilot on' : 'Autopilot off: the dishes are yours'); },
-    fresh() { S.freshPlate(); }, drain() { S.drain(); note(set.auto ? 'Draining, then the autopilot refills' : 'Draining'); },
+    auto() { set.auto = !set.auto; sync(); save(); },
+    fresh() { S.freshPlate(); }, drain() { S.drain(); },
     full() { const d = document; if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen?.().catch(() => note('Full screen is blocked here')); },
     more() { const p = $('panel'); p.hidden = !p.hidden; $('more').setAttribute('aria-expanded', !p.hidden); },
   };
@@ -105,7 +110,7 @@ LL.boot = (E) => {
   /* ---------- a picture on the lamp ---------- */
   // Kept for next time as a JPEG (white where the image was transparent: bare paper), if it fits in local storage.
   const PIC = 'liquid-light-picture';
-  const picShown = (on) => { $('nopic').hidden = !on; $('s-picSize').closest('label').hidden = !on; $('pic').textContent = on ? 'Change…' : 'Load picture…'; };
+  const picShown = (on) => { $('nopic').hidden = !on; $('s-picSize').closest('label').hidden = !on; $('pic').setAttribute('aria-label', on ? 'Change the picture on the lamp' : 'Lay a picture on the lamp'); };
   const lay = (img, keep) => {
     E.setPicture(LL.paper(img)); picShown(true); if (!keep) return;
     try { const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = Object.assign(document.createElement('canvas'), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) }), x = c.getContext('2d');
@@ -113,17 +118,17 @@ LL.boot = (E) => {
     } catch { localStorage.removeItem(PIC); note('On the lamp, but too big to keep for next time'); }
   };
   const open = (src, keep) => new Promise((ok, no) => { const img = new Image(); img.onload = () => { lay(img, keep); ok(); }; img.onerror = no; img.src = src; });
-  const picture = (f) => { const u = URL.createObjectURL(f); open(u, true).then(() => note('On the lamp, under the dishes'), () => note('That picture would not open')).finally(() => URL.revokeObjectURL(u)); };
+  const picture = (f) => { const u = URL.createObjectURL(f); open(u, true).catch(() => note('That picture would not open')).finally(() => URL.revokeObjectURL(u)); };
   $('pic').addEventListener('click', () => $('picfile').click());
   $('picfile').addEventListener('change', (e) => { if (e.target.files[0]) picture(e.target.files[0]); e.target.value = ''; });
   $('nopic').addEventListener('click', () => { E.setPicture(null); picShown(false); localStorage.removeItem(PIC); });
   picShown(false); { const kept = localStorage.getItem(PIC); if (kept) open(kept, false).catch(() => localStorage.removeItem(PIC)); }
   sync();
-  // The panel stops just above the tray, however tall the tray grows (it wraps on narrow screens, and grows a dish picker).
+  // On a phone the tray runs along the bottom: the panel stops just above it, however tall it grows.
   new ResizeObserver(([e]) => document.documentElement.style.setProperty('--foot', `${Math.ceil(e.target.getBoundingClientRect().height)}px`)).observe(document.querySelector('footer'));
 
   /* ---------- music ---------- */
-  const heard = () => { eqInfo(); $('mute').hidden = !S.music.src; $('track').hidden = !S.music.name; $('track').textContent = S.music.name ? `Listening to ${S.music.name}` : ''; };
+  const heard = () => { eqInfo(); $('mute').hidden = !S.music.src; $('mute').setAttribute('aria-label', S.music.name ? `Stop ${S.music.name}` : 'Stop'); };
   const play = (f) => S.music.file(f).then(heard, () => { S.music.stop(); heard(); note('That file would not play'); });
   $('song').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', (e) => { if (e.target.files[0]) play(e.target.files[0]); e.target.value = ''; });
@@ -251,11 +256,11 @@ LL.boot = (E) => {
     const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
     if (k === ' ') { if (btn) return; e.preventDefault(); if (!e.repeat) begin('key', 'squeeze', mouse); return; }
     if (e.repeat && k !== '[' && k !== ']') return;
-    if (k >= '1' && k <= String(TOOLS.length)) { pose.tool = TOOLS[k - 1][0]; syncTray(); note(TOOLS[k - 1][1]); }
-    else if (k === 't') { const o = ['top', 'middle', 'bottom'].filter((n) => E.dishes.includes(E[n])); pose.dish = o[(o.indexOf(pose.dish) + 1) % o.length]; syncTray(); note({ top: 'Upper dish', middle: 'Middle dish', bottom: 'Lower dish' }[pose.dish]); }
+    if (k >= '1' && k <= String(TOOLS.length)) { pose.tool = TOOLS[k - 1][0]; syncTray(); }
+    else if (k === 't') { const o = ['top', 'middle', 'bottom'].filter((n) => E.dishes.includes(E[n])); pose.dish = o[(o.indexOf(pose.dish) + 1) % o.length]; syncTray(); }
     else if (k === '[' || k === ']') { set.size = Math.max(.05, Math.min(1, set.size + (k === ']' ? .05 : -.05))); sync(); save(); }
     else if (k === 'a') act.auto(); else if (k === 'n') act.fresh(); else if (k === 'c') act.drain(); else if (k === 'f') act.full();
-    else if (k === 'p') { frozen = !frozen; note(frozen ? 'Frozen' : 'Running'); }
+    else if (k === 'p') printing = true;   // taken right after the next frame is drawn
     else if (k === 'h') { hidden = !hidden; wake(); if (hidden) document.body.classList.add('away'); }
     else if (k === 'escape' && !$('panel').hidden) { act.more(); $('more').focus(); }
   });
@@ -277,10 +282,23 @@ LL.boot = (E) => {
   };
 
   /* ---------- tray hides itself so the projection is clean ---------- */
-  let idle, hidden = false, frozen = false;
+  let idle, hidden = false, printing = false;
   const wake = () => { document.body.classList.toggle('away', hidden); clearTimeout(idle); if (!hidden) idle = setTimeout(() => { if ($('panel').hidden && !document.querySelector('.ui :focus-visible')) { document.body.classList.add('away'); $('ring').style.opacity = 0; } }, 5000); };
   for (const n of ['pointermove', 'pointerdown', 'keydown']) addEventListener(n, wake, { passive: true }); wake();
   new ResizeObserver(() => E.resize()).observe(stage);
+
+  /* ---------- a print: the projection as it is now, saved as a PNG ---------- */
+  // Taken in the same task as the frame is drawn: once it has been shown, the canvas is cleared (WebGL keeps no copy, and
+  // a WebGPU canvas's texture is gone). Just the light: the controls are page elements over it, not in it.
+  const print = () => {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const name = `liquid-light-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+    stage.toBlob((blob) => {
+      if (!blob) return note('That print could not be saved');
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, 'image/png');
+  };
 
   /* ---------- frame loop ---------- */
   let last = performance.now(), avg = 16.7, slowFor = 0, shown = 0, settle = 0, away = 0, failed = 0;
@@ -295,9 +313,9 @@ LL.boot = (E) => {
   const frameWork = (now) => {
     const raw = now - last; last = now; const dt = Math.min(1 / 40, Math.max(1 / 240, raw / 1000));
     if (grab) { const w = Math.max(-25, Math.min(25, grab.turned / dt)); grab.turned = 0; grab.d.handOmega = grab.d.handOmega * .5 + w * .5; }
-    if (!frozen) { S.update(dt); E.step(dt, S.time, S.physics); }
+    S.update(dt); E.step(dt, S.time, S.physics);
     if (E.dishes.length !== shownLayers) syncTray();
-    E.render(S.time, S.optics()); drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
+    E.render(S.time, S.optics()); if (printing) { printing = false; print(); } drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
     // Gaps from a hidden tab don't count, but a GPU that has fallen to a few frames a second must: that is when
     // lowering the detail matters most. Slowness is timed in seconds, so it is caught as fast at 4 fps as at 50.
     if (!document.hidden && now - away > 1000) {
@@ -307,7 +325,7 @@ LL.boot = (E) => {
         if (slowFor > (avg > 40 ? .6 : 1.2) && E.tier < E.TIERS.length - 1) { E.setTier(E.tier + 1); slowFor = 0; settle = 0; avg = 16.7; }
       }
     }
-    if (now - shown > 500) { shown = now; if (!$('panel').hidden) { $('fps').textContent = `${Math.round(1000 / avg)} fps, ${E.TIERS[E.tier].name.toLowerCase()} detail`; $('fps').title = gpu; } }
+    if (now - shown > 500) { shown = now; if (!$('panel').hidden) { $('fps').textContent = `${Math.round(1000 / avg)} fps, ${E.TIERS[E.tier].name.toLowerCase()} detail`; } }
   };
   requestAnimationFrame(tick);
   stage.addEventListener('webglcontextlost', (e) => { e.preventDefault(); note('The graphics card reset. Reload to relight the lamp.', true); });

@@ -14,39 +14,46 @@
 <div id="ring" aria-hidden="true"></div>
 <p id="note" role="status"></p>
 
+<!-- Everything you touch, in one column down the right. -->
+<div id="side">
 <header class="ui">
+  <nav>
+    <button id="auto" aria-pressed="true" aria-keyshortcuts="A">Autopilot</button>
+    <button id="fresh" aria-keyshortcuts="N">New plate</button>
+    <button id="drain" aria-label="Drain the dishes" aria-keyshortcuts="C">Drain</button>
+    <button id="full" aria-keyshortcuts="F">Full screen</button>
+    <button id="more" aria-expanded="true" aria-controls="panel">Controls</button>
+  </nav>
+</header>
+
+<footer class="ui">
   <div id="eq">
     <canvas id="eqc" tabindex="0" aria-label="Speaker bands. Each dish shakes to its own band of the music. Drag a dish's handle sideways for its frequency and up or down for its gain; scroll over it to widen or narrow the band; double-click to reset it. With the keys: left and right arrows move the band, up and down set the gain, Shift with up and down sets the width, T picks the dish." aria-describedby="eqinfo"></canvas>
     <p id="eqinfo" aria-live="polite"></p>
   </div>
-  <nav>
-    <button id="auto" aria-pressed="true" title="Autopilot (A)">Autopilot</button>
-    <button id="fresh" title="New plate (N)">New plate</button>
-    <button id="drain" title="Drain the dishes (C)">Drain</button>
-    <button id="full" title="Full screen (F)">Full screen</button>
-    <button id="more" aria-expanded="false" aria-controls="panel">Controls</button>
-  </nav>
-</header>
+  <div id="media" class="chips">
+    <button id="song" aria-label="Play a track">Track…</button><button id="mic" hidden aria-label="Play what the microphone hears">Mic</button><button id="mute" hidden>Stop</button>
+    <button id="pic" aria-label="Lay a picture on the lamp">Picture…</button><button id="nopic" hidden aria-label="Remove the picture from the lamp">Remove</button>
+  </div>
+  <div id="tools" role="radiogroup" aria-label="Tool"></div>
+  <div id="dyes" role="radiogroup" aria-label="Dye"></div>
+  <div id="deck">
+    <div id="dish" role="radiogroup" aria-label="Dish"><button data-dish="top" role="radio" aria-checked="true">Upper<span> dish</span></button><button data-dish="middle" role="radio" aria-checked="false">Middle<span> dish</span></button><button data-dish="bottom" role="radio" aria-checked="false">Lower<span> dish</span></button></div>
+    <canvas id="platter" width="144" height="144" role="img" aria-label="Turntable. Drag to spin the chosen dish by hand."></canvas>
+  </div>
+</footer>
 
-<aside id="panel" class="ui" hidden aria-label="Controls">
+<aside id="panel" class="ui" aria-label="Controls">
   <section><div class="head"><h2><label for="recipes">Dyes</label></h2><select id="recipes"></select></div></section>
   <input id="file" type="file" accept="audio/*" hidden><input id="picfile" type="file" accept="image/*" hidden>
   <div id="sliders"></div>
   <section class="foot">
-    <div class="head"><h2><label for="detail">Detail</label></h2><select id="detail"></select><button id="reset" title="Reset controls">Reset</button></div>
+    <div class="head"><h2><label for="detail">Detail</label></h2><select id="detail"></select><button id="reset" aria-label="Reset controls">Reset</button></div>
     <p id="fps"></p>
-    <details class="keys"><summary>Keys</summary><p><kbd>1</kbd>–<kbd>8</kbd> tools, <kbd>T</kbd> switch dish (with more than one on the lamp), <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> freeze, <kbd>H</kbd> hide everything. Scroll to zoom. Drop an image anywhere to lay it on the lamp.</p></details>
+    <details class="keys" open><summary>Keys</summary><p><kbd>1</kbd>–<kbd>8</kbd> tools, <kbd>T</kbd> switch dish (with more than one on the lamp), <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> save a print (a PNG of the projection), <kbd>H</kbd> hide everything. Scroll to zoom. Drop an image anywhere to lay it on the lamp.</p></details>
   </section>
 </aside>
-
-<footer class="ui">
-  <div id="tools" role="radiogroup" aria-label="Tool"></div>
-  <div id="dyes" role="radiogroup" aria-label="Dye"></div>
-  <div id="deck">
-    <div id="dish" role="radiogroup" aria-label="Dish"><button data-dish="top" role="radio" aria-checked="true">Upper dish</button><button data-dish="middle" role="radio" aria-checked="false">Middle dish</button><button data-dish="bottom" role="radio" aria-checked="false">Lower dish</button></div>
-    <canvas id="platter" width="144" height="144" role="img" aria-label="Turntable. Drag to spin the chosen dish by hand." title="Drag to spin the chosen dish"></canvas>
-  </div>
-</footer>
+</div>
 
 <script src="src/gl/shaders.js"></script>
 <script src="src/gl/engine.js"></script>
