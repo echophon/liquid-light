@@ -1,12 +1,12 @@
 // Controls, pointers, keyboard, adaptive quality and the frame loop. main.js picks the engine, then calls LL.boot.
 window.LL = window.LL || {};
 LL.boot = (E) => {
-  const $ = (id) => document.getElementById(id), KEY = 'liquid-light-v1';
+  const $ = (id) => document.getElementById(id), KEY = 'liquid-light-v2.1';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   const set = { ...LL.DEFAULTS, ...(calm ? { speaker: 0, energy: .1, spinTop: 0, spinMiddle: 0, spinBottom: 0 } : {}), ...load() };
   for (const k of ['spinTop', 'spinMiddle', 'spinBottom']) set[k] = Math.max(-2, Math.min(2, +set[k] || 0));   // older saves went to 33 rpm
-  const pose = { tool: 'oil', dye: 'yellow', dish: 'top' };
+  const pose = { tool: 'dye', dye: 'blue', dish: 'top' };
   let noteTimer, saveTimer;
   const note = (t, stuck) => { const n = $('note'); n.textContent = t; n.classList.toggle('stuck', !!stuck); n.classList.add('on'); clearTimeout(noteTimer); if (!stuck) noteTimer = setTimeout(() => n.classList.remove('on'), 1800); };
   const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} }, 300); };
@@ -33,13 +33,18 @@ LL.boot = (E) => {
   const css = (t) => `rgb(${t.map((v) => Math.round(255 * Math.pow(v, 1 / 2.2)))})`;
   $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" title="${n} (${i + 1})"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>${n}</button>`).join('');
   $('dyes').innerHTML = LL.DYES.map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}"><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" fill="${css(d.t)}"/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
-  const USES_DYE = ['oil', 'dye', 'spatter'];
+  let shownLayers = 0;
+  const USES_DYE = ['dye', 'spatter'];   // the oil and water are clear: all the colour is in the dye
   const syncTray = () => {
+    // Only the dishes on the lamp can be picked; with one there is nothing to pick.
+    if (!E.dishes.includes(E[pose.dish])) pose.dish = 'top';
+    for (const b of $('dish').querySelectorAll('button')) b.hidden = !E.dishes.includes(E[b.dataset.dish]);
+    $('dish').hidden = E.dishes.length < 2; shownLayers = E.dishes.length;
     for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) for (const b of $(box).querySelectorAll('button')) { const on = b.dataset[key] === pose[key]; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
     $('dyes').classList.toggle('off', !USES_DYE.includes(pose.tool));
   };
   for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) {
-    $(box).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose[key] = b.dataset[key]; if (key === 'dye' && !USES_DYE.includes(pose.tool)) pose.tool = 'oil'; syncTray(); });
+    $(box).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose[key] = b.dataset[key]; if (key === 'dye' && !USES_DYE.includes(pose.tool)) pose.tool = 'dye'; syncTray(); });
     $(box).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$(box).querySelectorAll('button')], b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
   }
   syncTray();
@@ -49,6 +54,7 @@ LL.boot = (E) => {
   const GROUPS = [
     ['Performance', [['energy', 'Autopilot energy', 0, 1, .01, pct], ['size', 'Pour size', .05, 1, .01, pct]]],
     ['Speaker', [['speaker', 'Volume', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['offset', 'Delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`]]],
+    ['Dishes', [['layers', 'On the lamp', 1, 3, 1, (v) => ['One dish', 'Two dishes', 'Three dishes'][v - 1]]]],
     ['Turntables', [['spinTop', 'Upper dish', -2, 2, .05, rpm], ['spinMiddle', 'Middle dish', -2, 2, .05, rpm], ['spinBottom', 'Lower dish', -2, 2, .05, rpm]]],
     ['Glass curvature', [['curveTop', 'Upper glass', 0, 1, .01, sag], ['curveMiddle', 'Middle glass', 0, 1, .01, sag], ['curveBottom', 'Lower glass', 0, 1, .01, sag]]],
     ['Liquids', [['heat', 'Lamp heat', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct], ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct]]],
@@ -93,7 +99,7 @@ LL.boot = (E) => {
   /* ---------- hands on the dishes ---------- */
   const at = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   const mouse = [.5, .5]; let hover = false;
-  const begin = (id, tool, p) => S.user.set(id, { tool, dish: E[pose.dish], sx: p[0], sy: p[1], seed: Math.random() * 99, color: LL.absorb(pose.dye, { top: .95, middle: .85, bottom: .8 }[pose.dish]) });
+  const begin = (id, tool, p) => S.user.set(id, { tool, dish: E[pose.dish], sx: p[0], sy: p[1], seed: Math.random() * 99, ink: LL.absorb(pose.dye, 1) });
   const move = (id, p) => { const u = S.user.get(id); if (u) { u.sx = p[0]; u.sy = p[1]; } };
   stage.addEventListener('pointerdown', (e) => { if (e.button > 0) return; stage.setPointerCapture(e.pointerId); begin(e.pointerId, pose.tool, at(e)); });
   stage.addEventListener('pointermove', (e) => { const p = at(e); mouse[0] = p[0]; mouse[1] = p[1]; hover = e.pointerType !== 'touch'; move(e.pointerId, p); move('key', p); ring(e); });
@@ -116,7 +122,7 @@ LL.boot = (E) => {
     if (k === ' ') { if (btn) return; e.preventDefault(); if (!e.repeat) begin('key', 'squeeze', mouse); return; }
     if (e.repeat && k !== '[' && k !== ']') return;
     if (k >= '1' && k <= '7') { pose.tool = TOOLS[k - 1][0]; syncTray(); note(TOOLS[k - 1][1]); }
-    else if (k === 't') { const o = ['top', 'middle', 'bottom']; pose.dish = o[(o.indexOf(pose.dish) + 1) % 3]; syncTray(); note({ top: 'Upper dish', middle: 'Middle dish', bottom: 'Lower dish' }[pose.dish]); }
+    else if (k === 't') { const o = ['top', 'middle', 'bottom'].filter((n) => E.dishes.includes(E[n])); pose.dish = o[(o.indexOf(pose.dish) + 1) % o.length]; syncTray(); note({ top: 'Upper dish', middle: 'Middle dish', bottom: 'Lower dish' }[pose.dish]); }
     else if (k === '[' || k === ']') { set.size = Math.max(.05, Math.min(1, set.size + (k === ']' ? .05 : -.05))); sync(); save(); }
     else if (k === 'a') act.auto(); else if (k === 'n') act.fresh(); else if (k === 'c') act.drain(); else if (k === 'f') act.full();
     else if (k === 'p') { frozen = !frozen; note(frozen ? 'Frozen' : 'Running'); }
@@ -160,6 +166,7 @@ LL.boot = (E) => {
     const raw = now - last; last = now; const dt = Math.min(1 / 40, Math.max(1 / 240, raw / 1000));
     if (grab) { const w = Math.max(-25, Math.min(25, grab.turned / dt)); grab.turned = 0; grab.d.handOmega = grab.d.handOmega * .5 + w * .5; }
     if (!frozen) { S.update(dt); E.step(dt, S.time, S.physics()); }
+    if (E.dishes.length !== shownLayers) syncTray();
     E.render(S.time, S.optics()); drawPlatter();
     // Gaps from a hidden tab don't count, but a GPU that has fallen to a few frames a second must: that is when
     // lowering the detail matters most. Slowness is timed in seconds, so it is caught as fast at 4 fps as at 50.

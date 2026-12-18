@@ -9,7 +9,19 @@ struct Stir { a: vec4f, b: vec4f }             // a: xy, velocity xy  b: radius,
 // g[4] glass slope xy, slope rate xy           g[5] glass curvature, oil viscosity, evaporation, fade
 // g[6] base dye rgb, oil-level bias            g[7] fine, pours, stirs, presses
 // spk[0] cone amplitude, its rate, the shape's angle on this dish   spk[1], spk[2] the two drum shapes: m, zero of J_m, weight
-struct Dish { g: array<vec4f, 8>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16>, spk: array<vec4f, 3> }
+// A drop of dye spreading. a: centre xy, last front, this front   b: final radius, core and ring dye, seed
+// c: ink (absorbance of one unit), lobes   d: bead radius on its first frame (else 0)
+struct Bloom { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
+struct Dish { g: array<vec4f, 8>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16>, spk: array<vec4f, 3>, bn: vec4f, blooms: array<Bloom, 24> }
+// How much dye a bloom leaves at rho (its final radius = 1): a dark core, a saturated ring, a denser front.
+fn bloomDye(B: Bloom, rho: f32, uv: vec2f) -> f32 {
+  let C = B.b.y * (1.0 - smoothstep(0.3, 0.5, rho)) + B.b.z * (1.0 + 0.8 * exp(-pow((rho - 0.93) / 0.06, 2.0)));
+  return C * (1.0 - smoothstep(0.97, 1.03, rho)) * (0.85 + 0.3 * noise3(vec3f(uv / B.b.x * 5.0, B.b.w + 7.0)));
+}
+// The front's radius scale toward direction dir: lobed, more so as the drop spreads.
+fn lobes(B: Bloom, dir: vec2f, rho: f32) -> f32 {
+  return 1.0 + B.c.w * (noise3(vec3f(dir * 2.5, B.b.w)) + 0.5 * noise3(vec3f(dir * 6.0, B.b.w + 3.0))) * 1.4 * smoothstep(0.0, 0.35, rho);
+}
 
 fn isSolid(uv: vec2f) -> bool { let d = uv - 0.5; return dot(d, d) > R * R; }
 

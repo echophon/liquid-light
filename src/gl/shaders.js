@@ -114,13 +114,19 @@ void main(){
   vec2 lap=texture(uVel,b+vec2(e,0)).xy+texture(uVel,b-vec2(e,0)).xy+texture(uVel,b+vec2(0,e)).xy+texture(uVel,b-vec2(0,e)).xy-4.*u;
 
   #define C(x,y) texture(uC,vUv+vec2(x,y)*e)
-  vec4 c=C(0,0),l=C(-1,0),r=C(1,0),d=C(0,-1),t=C(0,1),ld=C(-1,-1),rd=C(1,-1),lt=C(-1,1),rt=C(1,1);
+  // Tension reads the phase through a 1-2-1 blur (four bilinear taps around each stencil point). The blur removes the
+  // finest wiggle the grid holds, a cell each way, which explicit tension would otherwise push until still edges grew
+  // a comb; it treats every direction alike, so drops stay round.
+  vec4 c=C(0,0); float T[16], B[9];
+  for(int y=0;y<4;y++) for(int x=0;x<4;x++) T[y*4+x]=texture(uC,vUv+(vec2(x,y)-1.5)*e).r;
+  for(int y=0;y<3;y++) for(int x=0;x<3;x++){ int j=y*4+x; B[y*3+x]=.25*(T[j]+T[j+1]+T[j+4]+T[j+5]); }
+  vec4 l=vec4(B[3]),r=vec4(B[5]),d=vec4(B[1]),t=vec4(B[7]),ld=vec4(B[0]),rd=vec4(B[2]),lt=vec4(B[6]),rt=vec4(B[8]); float pb=B[4];
   float ph=c.r, al=clamp(c.g,0.,1.);
   u+=lap*min(.22,uVisc*(1.+3.*ph)*uDt*uN*uN);
 
   // Interfacial tension: force = sigma * curvature * grad(phase), written so it stays bounded.
   vec2 g=vec2((r.r-l.r)*2.+rd.r-ld.r+rt.r-lt.r,(t.r-d.r)*2.+lt.r-ld.r+rt.r-rd.r)*uN/8.;
-  float xx=(r.r+l.r-2.*ph)*uN*uN, yy=(t.r+d.r-2.*ph)*uN*uN, xy=(rt.r+ld.r-lt.r-rd.r)*uN*uN*.25;
+  float xx=(r.r+l.r-2.*pb)*uN*uN, yy=(t.r+d.r-2.*pb)*uN*uN, xy=(rt.r+ld.r-lt.r-rd.r)*uN*uN*.25;
   float g2=dot(g,g);
   float kap=-(xx+yy-(g.x*g.x*xx+2.*g.x*g.y*xy+g.y*g.y*yy)/(g2+4.));
   float n=sqrt(g2+4.);
@@ -200,6 +206,9 @@ void main(){ if(solid(vUv)){ o=vec4(0); return; } ivec2 i=ivec2(gl_FragCoord.xy)
   S.transport = HEAD + NOISE + CUBIC + `
 uniform sampler2D uS,uW,uO,uVel,uDiv; uniform float uDt,uEvap,uFade; uniform bool uFine; uniform vec3 uBase;
 uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec3 uPourC[12];
+// Drops of dye spreading. A: centre xy, last front, this front   B: final radius, core and ring dye, seed
+// C: ink, lobes   D: bead radius on the first frame (else 0)
+uniform int uBlooms; uniform vec4 uBA[24],uBB[24],uBC[24],uBD[24];
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oW; layout(location=2) out vec4 oO;
 // The one-texel checkerboard, which interpolation never damps in still liquid. The stencil must be
 // symmetric: its response lies in [0,1] for every wave, so subtracting part of it can never amplify.
@@ -219,8 +228,11 @@ void main(){
     for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; float p=texture(uS,q).r;
       o+=vec4(texture(uO,q).rgb,1.)*p*p; w+=vec4(texture(uW,q).rgb,1.)*(1.-p)*(1.-p); }
     float p=clamp(S.r,0.,1.);
+    // Dye diffuses, slowly, through the water and never into the oil: about three texels in ten seconds at the top detail.
+    { vec3 lap=vec3(0); for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; lap+=(texture(uW,q).rgb-W.rgb)*clamp((1.-texture(uS,q).r)*(1.-p),0.,1.); }
+      float N=float(textureSize(uS,0).x); W.rgb+=lap*min(.2,2e-6*uDt*N*N/4.); }
     if(o.a>.02) O.rgb=mix(O.rgb,o.rgb/o.a,.7*(1.-p)); if(w.a>.02) W.rgb=mix(W.rgb,w.rgb/w.a,.7*p); }
-  W.rgb=clamp(W.rgb,0.,14.); O.rgb=clamp(O.rgb,0.,14.);
+  W.rgb=clamp(W.rgb,0.,64.); O.rgb=clamp(O.rgb,0.,14.);
   float s=texture(uDiv,vUv).g;
   S.b=clamp(S.b*exp(-s*uDt*.8),.12,2.6); S.b+=(1.-S.b)*(1.-exp(-uDt*.55));
   S.g*=exp(-uDt*uEvap);
@@ -242,6 +254,25 @@ void main(){
         if(hi<.2){ S.r=max(S.r,D.w); O.rgb=mix(O.rgb,uPourC[i],smoothstep(0.,.2,D.w)); } else if(lo>.8) S.r=min(S.r,1.-D.w);
       } }
   }
+  // Drops of dye: each bloom adds what its front passed over since the last frame (see LL.DROP in show.js).
+  float N=float(textureSize(uS,0).x);
+  for(int k=0;k<uBlooms;k++){
+    vec4 A=uBA[k],B=uBB[k],C=uBC[k]; vec2 c=A.xy, z=vUv-c; float r=length(z), Rm=B.x;
+    if(r>max(A.w,Rm)*1.6+4./N) continue;
+    if(uBD[k].x>0.){   // landing on oil, the drop beads up: a round pool of dyed water, dark all through
+      float bead=max(uBD[k].x,5./N), lo=texture(uS,c).r;
+      for(int j=0;j<8;j++){ float t=float(j)*.7854; lo=min(lo,texture(uS,c+bead*1.4*vec2(cos(t),sin(t))).r); }
+      if(lo>.75){ float m=1.-smoothstep(.86,1.,r/bead); S.r=mix(S.r,0.,m); W.rgb=mix(W.rgb,C.rgb*B.y,m); }
+    }
+    vec2 dir=z/max(r,1e-6); float rho0=r/Rm;
+    float re=r/(1.+C.w*(noise3(vec3(dir*2.5,B.w))+.5*noise3(vec3(dir*6.,B.w+3.)))*1.4*smoothstep(0.,.35,rho0)), w=max(2./N,.1*Rm);
+    float s1=1.-smoothstep(A.w-w,A.w,re), s0=A.z>0.?1.-smoothstep(A.z-w,A.z,re):0., ds=s1-s0; if(ds<=0.) continue;
+    float block=S.r; for(int j=1;j<5;j++) block=max(block,texture(uS,mix(c,vUv,float(j)*.2)).r);   // not across oil
+    float rho=re/Rm, D=B.y*(1.-smoothstep(.3,.5,rho))+B.z*(1.+.8*exp(-pow((rho-.93)/.06,2.)));
+    D*=(1.-smoothstep(.97,1.03,rho))*(.85+.3*noise3(vec3(vUv/Rm*5.,B.w+7.)));
+    W.rgb+=C.rgb*D*ds*(1.-smoothstep(.45,.7,block));
+  }
+  W.rgb=min(W.rgb,vec3(64.));
   if(solid(vUv)) S=vec4(0,0,1,0);
   oS=S; oW=W; oO=O;
 }`;

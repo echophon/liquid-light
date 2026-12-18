@@ -27,14 +27,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let lap = textureSampleLevel(vel, samp, b + vec2f(e, 0.0), 0.0).xy + textureSampleLevel(vel, samp, b - vec2f(e, 0.0), 0.0).xy
           + textureSampleLevel(vel, samp, b + vec2f(0.0, e), 0.0).xy + textureSampleLevel(vel, samp, b - vec2f(0.0, e), 0.0).xy - 4.0 * u;
 
-  let c = Cl(i); let l = Cl(i + vec2i(-1, 0)).r; let r = Cl(i + vec2i(1, 0)).r; let d = Cl(i + vec2i(0, -1)).r; let tp = Cl(i + vec2i(0, 1)).r;
-  let ld = Cl(i + vec2i(-1, -1)).r; let rd = Cl(i + vec2i(1, -1)).r; let lt = Cl(i + vec2i(-1, 1)).r; let rt = Cl(i + vec2i(1, 1)).r;
+  // Tension reads the phase through a 1-2-1 blur (four bilinear taps around each stencil point, sixteen in all).
+  // The blur removes the finest wiggle the grid holds, a cell each way, which explicit tension would otherwise push
+  // until still edges grew a comb; it treats every direction alike, so drops stay round.
+  let c = Cl(i); var T: array<f32, 16>;
+  for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) { T[y * 4 + x] = textureSampleLevel(cTex, samp, uv + (vec2f(f32(x), f32(y)) - 1.5) * e, 0.0).r; } }
+  var B: array<f32, 9>;
+  for (var y = 0; y < 3; y++) { for (var x = 0; x < 3; x++) { let j = y * 4 + x; B[y * 3 + x] = 0.25 * (T[j] + T[j + 1] + T[j + 4] + T[j + 5]); } }
+  let l = B[3]; let r = B[5]; let d = B[1]; let tp = B[7]; let ld = B[0]; let rd = B[2]; let lt = B[6]; let rt = B[8]; let pb = B[4];
   let ph = c.r; let al = clamp(c.g, 0.0, 1.0);
   u += lap * min(0.22, U.g[1].y * (1.0 + 3.0 * ph) * dt * N * N);
 
   // Interfacial tension, sigma * curvature * grad(phase), in a form that stays bounded.
   let g = vec2f((r - l) * 2.0 + rd - ld + rt - lt, (tp - d) * 2.0 + lt - ld + rt - rd) * N / 8.0;
-  let xx = (r + l - 2.0 * ph) * N * N; let yy = (tp + d - 2.0 * ph) * N * N; let xy = (rt + ld - lt - rd) * N * N * 0.25;
+  let xx = (r + l - 2.0 * pb) * N * N; let yy = (tp + d - 2.0 * pb) * N * N; let xy = (rt + ld - lt - rd) * N * N * 0.25;
   let g2 = dot(g, g);
   let kap = -(xx + yy - (g.x * g.x * xx + 2.0 * g.x * g.y * xy + g.y * g.y * yy) / (g2 + 4.0));
   let nn = sqrt(g2 + 4.0);

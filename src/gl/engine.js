@@ -112,7 +112,7 @@ LL.createEngine = (canvas) => {
       draw('cone', this.cone, { uSpk: this.speaker || ZERO12 });
       // No particles here: the fine spatter mist lands on the grid as small drops instead.
       for (const s of this.sprays) if (s.kind === 0 && !s.fromOil) this.pours.push({ x0: s.x, y0: s.y, x: s.x, y: s.y, r: s.r * .5, type: 4, amount: 1, seed: Math.random() * 99, color: s.color || [0, 0, 0] });
-      const presses = this.presses.slice(0, 12), pours = this.pours.slice(-12), stirs = this.stirs.slice(0, 8);
+      const presses = this.presses.slice(0, 12), pours = this.pours.slice(-12), stirs = this.stirs.slice(0, 8), blooms = (this.blooms || []).slice(0, 24);
 
       draw('coarse', this.C, { uS: liquid.r.tex[0], uN: nv });
       draw('velocity', vel.w, {
@@ -138,6 +138,8 @@ LL.createEngine = (canvas) => {
         uS: liquid.r.tex[0], uW: liquid.r.tex[1], uO: liquid.r.tex[2], uVel: vel.r.t, uDiv: this.D.t, uDt: dt, uEvap: k.evap, uFade: this.fade || k.fade,
         uFine: k.fine ? 1 : 0, uBase: this.base, uPours: pours.length,
         uPourP: pours.flatMap((p) => [p.x0, p.y0, p.x, p.y]), uPourQ: pours.flatMap((p) => [p.r, p.type, p.amount, p.seed]), uPourC: pours.flatMap((p) => p.color),
+        uBlooms: blooms.length, uBA: blooms.flatMap((b) => [b.x, b.y, b.R0, b.R1]), uBB: blooms.flatMap((b) => [b.Rm, b.core, b.ring, b.seed]),
+        uBC: blooms.flatMap((b) => [...b.ink, b.amp]), uBD: blooms.flatMap((b) => [b.bead, 0, 0, 0]),
       }); liquid.swap();
       // Sharpen writes to a spare texture, which then trades places with the phase attachment.
       for (let i = 0; i < 2; i++) {
@@ -193,10 +195,17 @@ LL.createEngine = (canvas) => {
   };
   // Three nested clock glasses, smallest on top. The middle one is partly out of focus, so it runs a step coarser.
   const grids = (i) => { const t = TIERS[i], m = TIERS[Math.min(TIERS.length - 1, i + 1)]; return [[t.nv, t.nd], [m.nv, m.nd], [t.nv, t.nd]]; };
-  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.dishes[k].alloc(...g)); size(); };
+  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
   E.start = (tier) => {
-    E.tier = tier; E.dishes = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.dishes;
-    [.87, .935, 1].forEach((s, k) => { E.dishes[k].scale = s; E.dishes[k].phase = k * 20; }); size();
+    E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
+    E.all.forEach((d, k) => { d.phase = k * 20; }); E.setLayers(E.layers || 1); size();
+  };
+  // How many dishes are on the lamp: the upper one alone, the upper on the lower, or all three. The ones set aside
+  // keep their liquid, untouched, for when they come back. Alone, a dish fills the view.
+  E.setLayers = (n) => {
+    E.layers = n = Math.max(1, Math.min(3, Math.round(n) || 1)); if (!E.all) return;
+    E.dishes = [[E.top], [E.top, E.bottom], E.all][n - 1];
+    E.dishes.forEach((d, k) => { d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
   };
   E.resize = size;
 
@@ -217,9 +226,10 @@ LL.createEngine = (canvas) => {
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
     const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uBelow: under,
       uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m });
-    paint(B, layerB, glow[1].r.t, [.55, .2], [.62, .0062, .0012], [0, 1, 0, 1]);
-    paint(M, layerM, layerB.t, [.25, .1], [.75, .0072, .0011], [.025, 0, 0, 0]);
-    paint(T, scene.w, layerM.t, [0, edge], [1, .0085, .0011], [.05, 0, 1, 0]); scene.swap();
+    const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
+    if (n > 1) paint(B, layerB, glow[1].r.t, [.55, .2], [.62, .0062, .0012], [0, 1, 0, 1]);
+    if (n > 2) paint(M, layerM, layerB.t, [.25, .1], [.75, .0072, .0011], [.025, 0, 0, 0]);
+    paint(T, scene.w, n === 3 ? layerM.t : n === 2 ? layerB.t : glow[1].r.t, [0, edge], [1, .0085, .0011], [.05, n === 1 ? 1 : 0, 1, 0]); scene.swap();
     const [a, b] = glow;
     draw('bright', a.w, { uT: scene.r.t, uPx: [1 / scene.r.w, 1 / scene.r.h] }); a.swap();
     draw('blur', a.w, { uT: a.r.t, uDir: [1.3 / a.r.w, 0] }); a.swap(); draw('blur', a.w, { uT: a.r.t, uDir: [0, 1.3 / a.r.h] }); a.swap();
@@ -228,9 +238,9 @@ LL.createEngine = (canvas) => {
     draw('finish', null, { uT: scene.r.t, uG1: a.r.t, uG2: b.r.t, uExp: E.exposure * v.brightness, uTime: time, uGrain: v.grain, uBloom: v.bloom, uRes: [canvas.width, canvas.height] });
 
     if (frame % 12 === 0) {   // camera auto-exposure and liquid level
-      const d = frame % 48; const dish = [T, M, B][d / 12];
+      const d = frame % 48; const dish = [T, M, B][d / 12] ?? T;
       if (d === 36) meter(scene.r.t, (a) => { let s = 0; for (let i = 0; i < 64; i++) s += Math.max(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); E.luma = s / 64; });
-      else meter(dish.b3.r.t, (a) => { let s = 0; for (let i = 0; i < 64; i++) s += a[i * 4]; dish.coverage = s / 64 / .739; });
+      else if (E.dishes.includes(dish)) meter(dish.b3.r.t, (a) => { let s = 0; for (let i = 0; i < 64; i++) s += a[i * 4]; dish.coverage = s / 64 / .739; });
     }
     if (E.luma) { const want = Math.max(.4, Math.min(3, .76 / E.luma)); E.exposure += (want - E.exposure) * .02; }
     pollMeters();

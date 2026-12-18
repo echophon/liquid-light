@@ -48,16 +48,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   // Each dye lives in one liquid. Carry its colour a little past the edge, so a moving edge uncovers its own dye.
   var offs = array<vec2f, 4>(vec2f(-1.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, -1.0), vec2f(0.0, 1.0));
-  var oo = vec4f(0.0); var ww = vec4f(0.0);
+  var oo = vec4f(0.0); var ww = vec4f(0.0); var lap = vec3f(0.0); let pc = clamp(S.r, 0.0, 1.0);
   for (var k = 0; k < 4; k++) {
-    let p2 = b + offs[k] * 2.0 / N; let a = textureSampleLevel(sIn, samp, p2, 0.0).r;
+    let p2 = b + offs[k] * 2.0 / N; let a = textureSampleLevel(sIn, samp, p2, 0.0).r; let wk = textureSampleLevel(wIn, samp, p2, 0.0).rgb;
     oo += vec4f(textureSampleLevel(oIn, samp, p2, 0.0).rgb, 1.0) * a * a;
-    ww += vec4f(textureSampleLevel(wIn, samp, p2, 0.0).rgb, 1.0) * (1.0 - a) * (1.0 - a);
+    ww += vec4f(wk, 1.0) * (1.0 - a) * (1.0 - a);
+    lap += (wk - W) * clamp((1.0 - a) * (1.0 - pc), 0.0, 1.0);
   }
-  let pc = clamp(S.r, 0.0, 1.0);
+  // Dye diffuses, slowly, through the water and never into the oil: about three texels in ten seconds at the top detail.
+  W += lap * min(0.2, 2e-6 * dt * N * N / 4.0);
   if (oo.a > 0.02) { O = mix(O, oo.rgb / oo.a, 0.7 * (1.0 - pc)); }
   if (ww.a > 0.02) { W = mix(W, ww.rgb / ww.a, 0.7 * pc); }
-  W = clamp(W, vec3f(0.0), vec3f(14.0)); O = clamp(O, vec3f(0.0), vec3f(14.0));
+  W = clamp(W, vec3f(0.0), vec3f(64.0)); O = clamp(O, vec3f(0.0), vec3f(14.0));   // concentrated dye is near black
 
   // Film thickness answers only to alcohol and poured volume: the glass gap is handled analytically.
   let s = textureSampleLevel(ustar, samp, uv, 0.0).w - squeeze(q, U.g[3], U.g[4], U.g[5].x, U.spk[0], textureSampleLevel(coneT, samp, uv, 0.0).r);
@@ -83,5 +85,23 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       }
     }
   }
+  // Drops of dye: each bloom adds what its front passed over since the last frame (see LL.DROP in show.js).
+  for (var k = 0; k < i32(U.bn.x); k++) {
+    let B = U.blooms[k]; let c = B.a.xy; let z = uv - c; let r = length(z); let Rm = B.b.x;
+    if (r > max(B.a.w, Rm) * 1.6 + 4.0 / N) { continue; }
+    if (B.d.x > 0.0) {   // landing on oil, the drop beads up: a round pool of dyed water, dark all through
+      let bead = max(B.d.x, 5.0 / N); var lo = textureSampleLevel(sIn, samp, c, 0.0).r;
+      for (var j = 0; j < 8; j++) { let t = f32(j) * 0.7854; lo = min(lo, textureSampleLevel(sIn, samp, c + bead * 1.4 * vec2f(cos(t), sin(t)), 0.0).r); }
+      if (lo > 0.75) { let m = 1.0 - smoothstep(0.86, 1.0, r / bead); S.r = mix(S.r, 0.0, m); W = mix(W, B.c.rgb * B.b.y, m); }
+    }
+    let rho0 = r / Rm; let re = r / lobes(B, z / max(r, 1e-6), rho0); let w = max(2.0 / N, 0.1 * Rm);
+    let s1 = 1.0 - smoothstep(B.a.w - w, B.a.w, re); let s0 = select(0.0, 1.0 - smoothstep(B.a.z - w, B.a.z, re), B.a.z > 0.0);
+    let ds = s1 - s0; if (ds <= 0.0) { continue; }
+    // Dye spreads through water only: not across oil lying between the drop and here.
+    var block = S.r;
+    for (var j = 1; j < 5; j++) { block = max(block, textureSampleLevel(sIn, samp, mix(c, uv, f32(j) * 0.2), 0.0).r); }
+    W += B.c.rgb * bloomDye(B, re / Rm, uv) * ds * (1.0 - smoothstep(0.45, 0.7, block));
+  }
+  W = min(W, vec3f(64.0));
   textureStore(sOut, id.xy, S); textureStore(wOut, id.xy, vec4f(W, 1.0)); textureStore(oOut, id.xy, vec4f(O, 1.0));
 }

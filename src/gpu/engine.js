@@ -83,7 +83,7 @@ export async function createGPUEngine(canvas) {
       this.angle = 0; this.omega = 0; this.lastOmega = 0; this.tilt = [0, 0]; this.scale = 1; this.curve = undefined;
       this.presses = []; this.pours = []; this.stirs = []; this.sprays = []; this.coverage = .4; this.base = [.1, .1, .1];
       this.glass = { h: 1, dh: 0, a: [0, 0], da: [0, 0] };
-      this.uni = new Float32Array(364); this.U = ubuf(364); this.speaker = new Array(12).fill(0);
+      this.uni = new Float32Array(752); this.U = ubuf(752); this.speaker = new Array(12).fill(0);
       this.puni = new Float32Array(4 + 8 * 16); this.PU = ubuf(this.puni.length);
       this.parts = buf(MAXP * 32); this.counter = buf(16);
       const init = new Float32Array(MAXP * 8); for (let i = 0; i < MAXP; i++) init[i * 8 + 3] = -1;
@@ -131,6 +131,8 @@ export async function createGPUEngine(canvas) {
       stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 224 + i * 8));
       presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 288 + i * 4));
       f.set(this.speaker, 352);
+      const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length;
+      bl.forEach((b, i) => f.set([b.x, b.y, b.R0, b.R1, b.Rm, b.core, b.ring, b.seed, ...b.ink, b.amp, b.bead, 0, 0, 0], 368 + i * 16));
       device.queue.writeBuffer(this.U.b, 0, f);
       const q = this.puni, sp = this.sprays.slice(0, 8); q.fill(0); q.set([dt, MAXP, sp.length, time], 0);
       sp.forEach((s, i) => q.set([s.x, s.y, s.r, Math.min(256, s.n), ...(s.color || [0, 0, 0]), s.kind, s.seed ?? Math.random() * 99, s.rmin, s.rmax, s.fromOil ? 1 : 0, s.rate || 0, 0, 0, 0], 4 + i * 16));
@@ -202,10 +204,17 @@ export async function createGPUEngine(canvas) {
   };
   // Three nested clock glasses, smallest on top. The middle one is partly out of focus, so it runs a step coarser.
   const grids = (i) => { const t = TIERS[i], m = TIERS[Math.min(TIERS.length - 1, i + 1)]; return [[t.nv, t.nd], [m.nv, m.nd], [t.nv, t.nd]]; };
-  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.dishes[k].alloc(...g)); size(); };
+  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
   E.start = (tier) => {
-    E.tier = tier; E.dishes = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.dishes;
-    [.87, .935, 1].forEach((s, k) => { E.dishes[k].scale = s; E.dishes[k].phase = k * 20; }); size();
+    E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
+    E.all.forEach((d, k) => { d.phase = k * 20; }); E.setLayers(E.layers || 1); size();
+  };
+  // How many dishes are on the lamp: the upper one alone, the upper on the lower, or all three. The ones set aside
+  // keep their liquid, untouched, for when they come back. Alone, a dish fills the view.
+  E.setLayers = (n) => {
+    E.layers = n = Math.max(1, Math.min(3, Math.round(n) || 1)); if (!E.all) return;
+    E.dishes = [[E.top], [E.top, E.bottom], E.all][n - 1];
+    E.dishes.forEach((d, k) => { d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
   };
   E.resize = size;
   E.view = (zoom) => { const a = canvas.width / canvas.height; return a >= 1 ? [1 / zoom, 1 / zoom / a] : [a / zoom, 1 / zoom]; };
@@ -230,7 +239,8 @@ export async function createGPUEngine(canvas) {
     gu.set([v.grain, v.bloom, w, h, ...(v.ripple || [0, 0, 0, 0])], 24);
     // Per dish: angle, scale, out-of-focus mix, edge   gap   cone, dye, gather, refraction   highlight, lamp-lit, camera, wall
     const layer = (d, a, k, m) => [d.angle, d.scale, ...a, d.glass.h, d.curve ?? v.curve, d.glass.a[0], d.glass.a[1], d.speaker[0], ...k, ...m];
-    gu.set(layer(T, [0, edge], [1, .0085, .0011], [.05, 0, 1, 0]), 32);
+    const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
+    gu.set(layer(T, [0, edge], [1, .0085, .0011], [.05, n === 1 ? 1 : 0, 1, 0]), 32);
     gu.set(layer(M, [.25, .1], [.75, .0072, .0011], [.025, 0, 0, 0]), 48);
     gu.set(layer(B, [.55, .2], [.62, .0062, .0012], [0, 1, 0, 1]), 64);
     device.queue.writeBuffer(G.b, 0, gu);
@@ -242,7 +252,9 @@ export async function createGPUEngine(canvas) {
     const [now, prev] = frame % 2 ? scene : [scene[1], scene[0]];
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
     const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out], wg(w), wg(h));
-    paint(B, 2, glowB, layerB); paint(M, 1, layerB, layerM); paint(T, 0, layerM, now);
+    if (n === 3) { paint(B, 2, glowB, layerB); paint(M, 1, layerB, layerM); paint(T, 0, layerM, now); }
+    else if (n === 2) { paint(B, 2, glowB, layerB); paint(T, 0, layerB, now); }
+    else paint(T, 0, glowB, now);
     run(pass, 'bright', [now, samp, glowA], wg(glowA.w), wg(glowA.h));
     const blur = (from, to, d) => run(pass, 'blur', [vec4(d), from, samp, to], wg(to.w), wg(to.h));
     blur(glowA, glowAw, [1.3 / glowA.w, 0]); blur(glowAw, glowA, [0, 1.3 / glowA.h]);
@@ -256,8 +268,8 @@ export async function createGPUEngine(canvas) {
       e.clearBuffer(sums.b);
       const p2 = e.beginComputePass();
       run(p2, 'reduce', [vec4([0, 0, RSCALE[0]]), T.S, sums], T.nd / 16, T.nd / 16);
-      run(p2, 'reduce', [vec4([0, 1, RSCALE[1]]), B.S, sums], B.nd / 16, B.nd / 16);
-      run(p2, 'reduce', [vec4([0, 3, RSCALE[3]]), M.S, sums], M.nd / 16, M.nd / 16);
+      if (n > 1) run(p2, 'reduce', [vec4([0, 1, RSCALE[1]]), B.S, sums], B.nd / 16, B.nd / 16);
+      if (n > 2) run(p2, 'reduce', [vec4([0, 3, RSCALE[3]]), M.S, sums], M.nd / 16, M.nd / 16);
       run(p2, 'reduce', [vec4([1, 2, RSCALE[2]]), now, sums], w / 16, h / 16);
       p2.end(); e.copyBufferToBuffer(sums.b, 0, reads[slot].b, 0, 16);
     } else pass.end();

@@ -1,7 +1,10 @@
 # Liquid light
 
-A real-time liquid light show: dyed water, oil and isopropyl alcohol between three nested clock glasses on
-spinning platters, lit from below and filmed from above. No dependencies, no build step.
+A real-time liquid light show: clear water and mineral oil in a clock glass on a spinning platter, lit from below and
+filmed from above, coloured a drop at a time with concentrated dye. No dependencies, no build step.
+
+This is v2. The first version, with dyed oils, three dishes and tinted water from the start, is kept at
+http://localhost:5173/v1/ (a copy in `v1/`; it saves its settings separately).
 
 ```sh
 npm start          # then open http://localhost:5173
@@ -28,13 +31,16 @@ WebGL 2 elsewhere. Add `?gl` to the address to force the WebGL engine.
    with `c` the local mobility. Two multigrid V-cycles: red-black Gauss-Seidel smoothing, one-workgroup bottom
    solve in shared memory. Where mobility jumps (water pushing into oil when the glass lifts) the solve
    produces viscous fingering by itself.
-3. **Transport**: oil fraction, alcohol, film and two dye sets on one Catmull-Rom lookup.
+3. **Transport**: oil fraction, alcohol, film and two dye sets on one Catmull-Rom lookup. Water dye also diffuses, slowly
+   (about five texels in ten seconds at Ultra), and only between water cells, so it never leaks into oil.
+   Drops of dye are added here too: see below.
 4. **Sharpen**: conservative Allen-Cahn, two iterations fused in one dispatch over a shared-memory tile.
 5. **Particles**: drops too small for the grid are rigid circles that ride the flow. A drop merges the moment its rim
    touches its own liquid, and each one slowly dissolves into the film: alcohol's beads within seconds, spatter over a
    minute or so. Below a minimum size it is gone.
 
-Light is then traced back from the lens to the lamp, one dish at a time (`composite.wgsl`). First the lower dish is lit
+Light is then traced back from the lens to the lamp, one dish at a time (`composite.wgsl`). With one dish, it is lit by
+the lamp and seen by the camera in one pass. With more, the lower dish is lit
 by the lamp. Then the middle dish is drawn over that picture, and the upper dish over that. Each pass bends its lookup
 into the picture beneath it, so the dishes refract one another. Doing it in layers also keeps each pass within the 16
 textures a shader may read. Dyes absorb (Beer-Lambert, scaled by the local gap), oil refracts with slight dispersion,
@@ -43,6 +49,38 @@ weak diverging lens: a deeper glass shows the dishes beneath it smaller.
 
 The dishes are sized .87, .935 and 1. The middle one is partly out of focus, so it runs one detail level coarser,
 which saves memory: a dish at Ultra holds about 230 MB of textures.
+
+## Dye
+
+The plate starts clear: water and mineral oil, under a white lamp. All the colour comes from drops of concentrated,
+water-soluble dye (the Dye tool is a dropper; Spatter flicks a spray of small drops). Dye is stored as absorbance and
+shown by Beer-Lambert, so a thick dose looks nearly black (blue goes black, yellow deep red), a thinner one is
+saturated, and a thin wash is pale. Overlapping dyes add their absorbance, so blue over yellow is green.
+
+- **A drop on water** sinks and spreads across the bottom as a dense disc: a dark core, a saturated ring and a denser
+  lobed front. Each frame the engine adds only the dye the front passed over since the last frame (a "bloom" in
+  `LL.DROP` and `transport`), so every bit of dye is added once and the flow can carry it off meanwhile. The dye never
+  crosses oil: a pixel gets nothing if oil lies between it and the drop's centre.
+- **A drop on oil** beads up. On its first frame, if the oil around the drop's centre is unbroken, the drop carves a
+  round pool of dark, dyed water in the oil. It stays a bead until the oil lets it touch water.
+
+The oil and water are clear, so the oil shows only by its edges and where it pushes the dye aside. The autopilot works
+one patch of the dish at a time, a drop or a few, and keeps a rough tally of how much dye each dish holds so it doesn't
+flood it. Kits (`LL.RECIPES`) are just the bottles it reaches for, and the lamp.
+
+**Still until touched.** By default nothing moves the liquid on its own: the turntable is stopped, the lamp gives no
+heat (0% heat now means none), and the dish only tilts when a hand presses its rim. A drop takes a few seconds to
+spread and then barely diffuses; a stir or a squeeze is what sets the dye moving. The autopilot is slow too: a drop
+every few seconds, and the occasional stir or press on the rim.
+
+**Surface tension and the comb.** Tension is a force on the velocity grid, applied explicitly. Measured with the
+nearest neighbours it pushed the finest wiggle the grid can hold (one cell each way), so still edges slowly grew a
+comb. The curvature now comes from a 1-2-1 blurred phase, which removes that wiggle and keeps drops round. Above 75%
+the next mode goes unstable as well, so the slider stops adding there.
+
+**Dishes on the lamp** (Controls → Dishes): one by default, the upper glass on its own, filling the view and lit by
+the lamp directly. Two puts it on the lower dish, three adds the middle one. Dishes set aside keep their liquid and are
+not simulated or drawn.
 
 ## The glass and the speaker
 

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Liquid light show</title>
+<link rel="icon" href="data:,">
+<meta name="claude:search" content="A real-time psychedelic liquid light show: dyed water, oil and isopropyl alcohol moving in three nested glass dishes over a lit, spinning platter. Pour dyes and oil, drop alcohol, squeeze the glasses, spin the turntables, or let the autopilot perform to a tempo or an audio file. Full-screen colour with a small tray of dye bottles. Also known as an oil projection, overhead projector light show or fluid simulation.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="stage" tabindex="0" aria-label="Liquid light projection. Press and drag to pour."></canvas>
+<div id="ring" aria-hidden="true"></div>
+<p id="note" role="status"></p>
+
+<header class="ui">
+  <h1>Liquid light</h1>
+  <nav>
+    <button id="auto" aria-pressed="true" title="Autopilot (A)">Autopilot</button>
+    <button id="fresh" title="New plate (N)">New plate</button>
+    <button id="drain" title="Drain the dishes (C)">Drain</button>
+    <button id="full" title="Full screen (F)">Full screen</button>
+    <button id="more" aria-expanded="false" aria-controls="panel">Controls</button>
+  </nav>
+</header>
+
+<aside id="panel" class="ui" hidden aria-label="Controls">
+  <section><h2>Dyes</h2><div id="recipes" class="chips"></div></section>
+  <section><h2>Music</h2>
+    <div class="chips"><button id="song">Play a track</button><button id="mic" hidden>Use microphone</button><button id="mute" hidden>Stop</button></div>
+    <p id="track">A speaker under the dishes plays the bass of whatever you play. You can also drop an audio file anywhere.</p><input id="file" type="file" accept="audio/*" hidden>
+  </section>
+  <div id="sliders"></div>
+  <section><h2>Detail</h2><select id="detail" aria-label="Detail"></select><p id="fps"></p></section>
+  <section class="keys"><h2>Keys</h2><p><kbd>1</kbd>–<kbd>7</kbd> tools, <kbd>T</kbd> switch dish, <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> freeze, <kbd>H</kbd> hide everything. Scroll to zoom.</p><button id="reset">Reset controls</button></section>
+</aside>
+
+<footer class="ui">
+  <div id="tools" role="radiogroup" aria-label="Tool"></div>
+  <div id="dyes" role="radiogroup" aria-label="Dye"></div>
+  <div id="deck">
+    <div id="dish" role="radiogroup" aria-label="Dish"><button data-dish="top" role="radio" aria-checked="true">Upper dish</button><button data-dish="middle" role="radio" aria-checked="false">Middle dish</button><button data-dish="bottom" role="radio" aria-checked="false">Lower dish</button></div>
+    <canvas id="platter" width="144" height="144" role="img" aria-label="Turntable. Drag to spin the chosen dish by hand." title="Drag to spin the chosen dish"></canvas>
+  </div>
+</footer>
+
+<script src="src/gl/shaders.js"></script>
+<script src="src/gl/engine.js"></script>
+<script src="src/show.js"></script>
+<script src="src/ui.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
