@@ -4,9 +4,11 @@ LL.boot = (E) => {
   const $ = (id) => document.getElementById(id), KEY = 'liquid-light-v2.1';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-  const saved = load(), set = { ...LL.DEFAULTS, ...(calm ? { speaker: 0, energy: .1, spinTop: 0, spinMiddle: 0, spinBottom: 0 } : {}), ...saved };
+  const saved = load(), set = { ...LL.DEFAULTS, ...(calm ? { speaker: 0, autoPaceTop: .1, autoPaceMiddle: .05, autoPaceBottom: .05, spinTop: 0, spinMiddle: 0, spinBottom: 0 } : {}), ...saved };
   // Saves from before each dish had its own liquids and lens: the one value goes to every dish.
   for (const k of Object.keys(LL.PER_DISH)) if (k in saved) { for (const sd of LL.SIDES) if (!(k + sd in saved)) set[k + sd] = saved[k]; delete set[k]; }
+  // Saves from before each dish had its own autopilot: the one pace goes to every dish (it used to run .25 even at 0).
+  if ('energy' in saved) { for (const sd of LL.SIDES) if (!('autoPace' + sd in saved)) set['autoPace' + sd] = Math.min(1, (.25 + 1.7 * saved.energy) / 2.5) * (sd === 'Top' ? 1 : .67); delete set.energy; }
   for (const k of ['spinTop', 'spinMiddle', 'spinBottom']) set[k] = Math.max(-2, Math.min(2, +set[k] || 0));   // older saves went to 33 rpm
   const pose = { tool: 'dye', dye: 'blue', dish: 'top' };
   let noteTimer, saveTimer;
@@ -55,23 +57,26 @@ LL.boot = (E) => {
   syncTray();
 
   /* ---------- control panel ---------- */
-  const pct = (v) => `${Math.round(v * 100)}%`, rpm = (v) => Math.abs(v) < .025 ? 'Still' : `${(+v).toFixed(2)} rpm`, sag = (v) => v < .02 ? 'Flat' : pct(v);
+  const pct = (v) => `${Math.round(v * 100)}%`, rpm = (v) => Math.abs(v) < .025 ? 'Still' : `${(+v).toFixed(2)} rpm`, sag = (v) => v < .02 ? 'Flat' : pct(v), often = (v) => v < .025 ? 'Never' : `${(+v).toFixed(2)}×`;
   // [key, label, min, max, step, format]. The Dish rows belong to the dish picked in the tabs (the one your tools reach).
   const GROUPS = [
-    ['Show', [['energy', 'Autopilot', 0, 1, .01, pct], ['size', 'Pour size', .05, 1, .01, pct], ['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)],
+    ['Show', [['size', 'Pour size', .05, 1, .01, pct], ['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)],
       ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`], ['layers', 'Dishes', 1, 3, 1, (v) => ['One', 'Two', 'Three'][v - 1]]]],
     ['Dish', [['spin', 'Turntable', -2, 2, .05, rpm], ['curve', 'Glass curve', 0, 1, .01, sag], ['heat', 'Lamp heat', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct],
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
+    // What the autopilot does to the same dish: how busy it is, how much oil it keeps, and how often it uses each tool.
+    ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['autoOil', 'Oil level', 0, .9, .01, pct], ['autoDye', 'Dye', 0, 2, .05, often],
+      ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often]], true],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Feedback', 0, 1, .01, pct],
       ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct], ['picSize', 'Picture size', .3, 1.6, .01, pct]]],
   ];
   const ROWS = GROUPS.flatMap(([, rows, own]) => rows.map((r) => [...r, !!own]));
   const NAMES = { Top: 'Upper', Middle: 'Middle', Bottom: 'Lower' }, side = () => pose.dish[0].toUpperCase() + pose.dish.slice(1);
   const keyOf = (k, own) => own ? k + side() : k;
-  // Show, Dish and Light take turns under tabs, so the whole panel fits under the tray without scrolling.
-  const TABBED = ['Show', 'Dish', 'Light']; let group = 'Dish';
+  // Show, Dish, Autopilot and Light take turns under tabs, so the whole panel fits below the tray without scrolling.
+  const TABBED = ['Show', 'Dish', 'Autopilot', 'Light']; let group = 'Dish';
   $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => (n === TABBED[0] ? `<div class="head"><div id="groups" class="tabs wide" role="tablist" aria-label="Controls">${TABBED.map((g) => `<button role="tab" id="tab-${g}" data-group="${g}" aria-controls="g-${g}">${g}</button>`).join('')}</div></div>` : '')
-    + `<section id="g-${n}"${TABBED.includes(n) ? ` role="tabpanel" aria-labelledby="tab-${n}"` : ''}><div class="head"><h2 id="h-${n}"${TABBED.includes(n) ? ' class="tabbed"' : ''}>${n}</h2>${own ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}</div>`
+    + `<section id="g-${n}"${TABBED.includes(n) ? ` role="tabpanel" aria-labelledby="tab-${n}"` : ''}><div class="head"><h2 id="h-${n}"${TABBED.includes(n) ? ' class="tabbed"' : ''}>${n}</h2>${n === 'Dish' ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}</div>`
     + rows.map(([k, l, a, b, st]) => `<label for="s-${k}"><span>${l}</span><input id="s-${k}" type="range" min="${a}" max="${b}" step="${st}"><output id="o-${k}"></output></label>`).join('')
     + '</section>').join('');
   $('recipes').innerHTML = LL.RECIPES.map((r) => `<option value="${r.name}">${r.name}</option>`).join('');
@@ -92,7 +97,7 @@ LL.boot = (E) => {
   onDish = sync;
   for (const [k, , , , , , own] of ROWS) $('s-' + k).addEventListener('input', (e) => { set[keyOf(k, own)] = +e.target.value; sync(); save(); });
   $('groups').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { group = b.dataset.group; sync(); } });
-  $('groups').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); group = TABBED[(TABBED.indexOf(group) + d + 3) % 3]; sync(); $('tab-' + group).focus(); });
+  $('groups').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); group = TABBED[(TABBED.indexOf(group) + d + TABBED.length) % TABBED.length]; sync(); $('tab-' + group).focus(); });
   $('sides').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose.dish = b.dataset.side.toLowerCase(); syncTray(); });
   $('sides').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$('sides').children].filter((b) => !b.hidden), b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
   $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; set.tablet = S.recipe().tablet; S.freshPlate(); sync(); save(); });

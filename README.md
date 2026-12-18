@@ -79,6 +79,18 @@ heat (0% heat now means none), and the dish only tilts when a hand presses its r
 spread and then barely diffuses; a stir or a squeeze is what sets the dye moving. The autopilot is slow too: a drop
 every few seconds, and the occasional stir or press on the rim.
 
+**Autopilot, dish by dish.** The Autopilot button (A) turns it on and off for the whole lamp; the Autopilot tab sets
+what it does to the dish picked in the tray (`LL.AUTO_DISH`). Each dish runs its own clocks:
+
+- **Pace**: how busy it is with that dish. 0 is Off, and the autopilot leaves the dish alone entirely (the hi-hats
+  too). The upper dish starts at 30%, the others at 20%, so the top still gets the most attention.
+- **Oil level**: how much of the dish it keeps covered in oil, 45% by default. It tops the oil up faster the further
+  below that it is, holds back water while it's under, and gently drains big pools when it's over.
+- **Dye, Water, Alcohol, Stir, Squeeze**: how often it reaches for each, against its usual rate (1×). Dye covers its
+  drops and the spatter flicks; Squeeze is its hands on the rim. Never turns that tool off for the dish.
+
+A save from before this gives its one Autopilot value to every dish, the lower two at two thirds of the top.
+
 ## Mist
 
 The Mist tool is a spray bottle of clear water. Each puff (about seven a second while held) throws a cloud of drops,
@@ -121,11 +133,11 @@ buttons in the tray, so the rows always show the dish your tools reach. `S.physi
 solver settings; dye strength and refraction scale that dish's factors in the light path. A save from before this
 gives its one value to every dish.
 
-Everything you touch is in one column down the right, 292 px wide. The buttons are along its top. The tray sits in
-the lower right corner: the EQ, a row for music and the picture (Track…, Mic, Stop, Picture…, Remove), the tools, the
-dyes, then the dish picker (Upper / Middle / Lower, which the Dish controls follow) and its turntable. Controls opens
-between the two: the dye kit, then Show, Dish and Light under tabs, one at a time, then Detail. It all fits without
-scrolling in windows 720 px tall or more. On a phone the buttons go along the top and the tray along the bottom, with
+Everything you touch is in one column down the right, 292 px wide. The buttons are along its top. The tray sits just
+under them, in the upper right corner: the EQ, a row for music and the picture (Track…, Mic, Stop, Picture…, Remove), the tools, the
+dyes, then the dish picker (Upper / Middle / Lower, which the Dish and Autopilot controls follow) and its turntable. Controls opens
+just below the tray: the dye kit, then Show, Dish, Autopilot and Light under tabs, one at a time, then Detail. It all fits without
+scrolling in windows 800 px tall or more (in shorter ones the panel scrolls, or close Keys). On a phone the buttons go along the top and the tray along the bottom, with
 the EQ on it while music plays. Controls and its list of keys start open; with Controls open, the tray stays in view
 (H hides everything). Only failures pop up over the projection (a file that won't play, a graphics reset); the tools,
 the dish and the autopilot say nothing when you change them.

@@ -34,12 +34,16 @@ LL.DROP = { core: 30, ring: 3, r0: .008, tau: [1.4, 3.6], bead: .0075 };
 LL.dropMass = (R, core, ring) => Math.PI * R * R * (core * .16 + ring * 1.16);
 
 LL.DEFAULTS = {
-  recipe: 'Primaries', layers: 1, auto: true, energy: .3, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto', picSize: .85,
+  recipe: 'Primaries', layers: 1, auto: true, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto', picSize: .85,
 };
 // What each dish has its own of: the key is the name and the dish, as in tensionTop or lensBottom.
 LL.SIDES = ['Top', 'Middle', 'Bottom'];
 LL.PER_DISH = { spin: 0, curve: .5, heat: 0, tension: .5, thick: .3, oilThick: .3, dye: 1.15, lens: .35 };
 for (const [k, v] of Object.entries(LL.PER_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = v;
+/* How the autopilot works each dish: its pace (0 leaves the dish alone), how much oil it keeps on the plate, and how
+   often it reaches for each tool, against its usual rate. The upper dish gets the most attention, as before. */
+LL.AUTO_DISH = { autoPace: .3, autoOil: .45, autoDye: 1, autoWater: 1, autoAlcohol: 1, autoStir: 1, autoSqueeze: 1 };
+for (const [k, v] of Object.entries(LL.AUTO_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = k === 'autoPace' && s !== 'Top' ? .2 : v;
 /* What each dish hears of the speaker: a band of the music (its centre in Hz, its width in octaves) and how hard that
    band shakes it. Like an EQ: the upper dish takes the kick, the middle the low mids, the lower the snap up top. */
 LL.BANDS = { band: { Top: 70, Middle: 400, Bottom: 2500 }, bandWidth: 1.5, bandGain: 1, lo: 25, hi: 12000 };
@@ -167,10 +171,9 @@ LL.createShow = (E, set) => {
   };
   const every = (key, mean, fn, dt) => { S.clock[key] = (S.clock[key] ?? rnd(mean)) - dt; if (S.clock[key] <= 0) { S.clock[key] = mean * rnd(.5, 1.5); fn(); } };
 
-  const LEVEL = .45;   // how much of a dish the autopilot likes to see covered in oil
+  // One dish's autopilot setting (see LL.AUTO_DISH).
+  const auto = (d, k) => set[k + LL.SIDES[E.all.indexOf(d)]] ?? LL.AUTO_DISH[k];
   const perform = (dt) => {
-    const e = .25 + set.energy * 1.7, q = dt * e;
-    const dish = () => Math.random() < .5 ? E.top : pick(E.dishes);
     // How much dye each dish should hold: a fresh plate fills fast, a full one is left to thin and be stirred.
     const INK = .45, want = (d) => Math.max(0, 1 - (d.ink || 0) / INK), ink = (d) => LL.absorb(pick(kit(d)));
     const dropper = (d) => {
@@ -182,26 +185,30 @@ LL.createShow = (E, set) => {
       for (let i = 0; i < n; i++) drop(d, x + Math.cos(dir) * gap * i, y + Math.sin(dir) * gap * i, c, rnd(.5, 1.3), i * rnd(.15, .5));
       if (Math.random() < .2) drop(d, x + rnd(-.05, .05), y + rnd(-.05, .05), ink(d), rnd(.5, 1), rnd(.3, 1.2));
     };
-    // A rough tally, which also forgets the dye that landed on oil, spread too thin to see, or faded.
-    for (const d of E.dishes) d.ink = (d.ink || 0) * Math.exp(-dt * .02);
-    every('dye', 4, () => { const d = E.dishes.reduce((a, b) => want(b) + rnd(.3) > want(a) ? b : a); if (want(d) > .05) dropper(d); }, q);
-    every('fleck', 16, () => { const d = dish(); if (want(d) > .2) apply(d, 'spatter', [.5, .5], [.5 + rnd(-.25, .25), .5 + rnd(-.25, .25)], { r: rnd(.02, .05), ink: ink(d) }); }, q);
-    const need = (d) => 1 + Math.max(-.8, (LEVEL - d.coverage) * 8);
-    const neediest = () => E.dishes.reduce((a, d) => need(d) + rnd(-.6, .6) > need(a) ? d : a, E.top);
-    every('oil', 3, () => { const d = neediest(); if (d.coverage < LEVEL + .1) hand(d, 'oil', { life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * Math.max(...E.dishes.map(need)));
-    every('water', 6, () => { const d = dish(); if (d.coverage > LEVEL - .06) hand(d, 'water', { life: rnd(.2, .6), r: rnd(.015, .035), speed: rnd(.1, .4) }); }, q);
-    every('alcohol', 16, () => { const n = 1 + (rnd(4) | 0), d = dish(), a = rnd(6.283), o = rnd(.3); for (let i = 0; i < n; i++) hand(d, 'alcohol', { wait: i * rnd(.12, .3), life: .05, r: rnd(.02, .045), x: .5 + Math.cos(a) * o + rnd(-.1, .1), y: .5 + Math.sin(a) * o + rnd(-.1, .1) }); }, q);
-    // The performer's hands on the rims: a press, sometimes rolled around the edge (the wobble), now and then a lift,
-    // and once in a while both hands on opposite edges for an even squeeze.
-    every('rim', 5, () => {
-      const d = pick([E.top, E.top, ...E.dishes.slice(1)]), th = rnd(6.283), life = rnd(.7, 2.6), roll = Math.random() < .45 ? rnd(-3, 3) : 0;
-      const peak = Math.random() < .18 ? -rnd(.3, .6) : rnd(.35, .9);
-      S.rims.push({ dish: d, th, roll, peak, age: 0, life });
-      if (peak > 0 && Math.random() < .2) S.rims.push({ dish: d, th: th + Math.PI, roll, peak, age: 0, life });
-    }, q);
-    every('stir', 6, () => hand(dish(), 'stir', { life: rnd(.8, 2), r: rnd(.03, .07), speed: rnd(.12, .4), turn: rnd(-4, 4) }), q);
-    // Keep the oil level steady, as a careful operator would. The engine applies this to big pools only.
-    for (const d of E.dishes) d.bias = Math.max(-.02, Math.min(.02, (LEVEL - d.coverage) * .12));
+    // Each dish has its own clocks, run at its own pace: a dish at pace 0 is left alone, clocks and all.
+    for (const d of E.dishes) {
+      const s = LL.SIDES[E.all.indexOf(d)], q = dt * 2.5 * auto(d, 'autoPace'), level = auto(d, 'autoOil');
+      // A rough tally, which also forgets the dye that landed on oil, spread too thin to see, or faded.
+      d.ink = (d.ink || 0) * Math.exp(-dt * .02);
+      if (q <= 0) continue;
+      const tool = (k) => q * auto(d, k);
+      every('dye' + s, 4, () => { if (want(d) > .05) dropper(d); }, tool('autoDye'));
+      every('fleck' + s, 16, () => { if (want(d) > .2) apply(d, 'spatter', [.5, .5], [.5 + rnd(-.25, .25), .5 + rnd(-.25, .25)], { r: rnd(.02, .05), ink: ink(d) }); }, tool('autoDye'));
+      // Oil comes faster the further the dish is below its level, and stops once it is there.
+      every('oil' + s, 3, () => { if (d.coverage < level + .1) hand(d, 'oil', { life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * (1 + Math.max(-.8, (level - d.coverage) * 8)));
+      every('water' + s, 6, () => { if (d.coverage > level - .06) hand(d, 'water', { life: rnd(.2, .6), r: rnd(.015, .035), speed: rnd(.1, .4) }); }, tool('autoWater'));
+      every('alcohol' + s, 16, () => { const n = 1 + (rnd(4) | 0), a = rnd(6.283), o = rnd(.3); for (let i = 0; i < n; i++) hand(d, 'alcohol', { wait: i * rnd(.12, .3), life: .05, r: rnd(.02, .045), x: .5 + Math.cos(a) * o + rnd(-.1, .1), y: .5 + Math.sin(a) * o + rnd(-.1, .1) }); }, tool('autoAlcohol'));
+      // The performer's hands on the rim: a press, sometimes rolled around the edge (the wobble), now and then a lift,
+      // and once in a while both hands on opposite edges for an even squeeze.
+      every('rim' + s, 5, () => {
+        const th = rnd(6.283), life = rnd(.7, 2.6), roll = Math.random() < .45 ? rnd(-3, 3) : 0, peak = Math.random() < .18 ? -rnd(.3, .6) : rnd(.35, .9);
+        S.rims.push({ dish: d, th, roll, peak, age: 0, life });
+        if (peak > 0 && Math.random() < .2) S.rims.push({ dish: d, th: th + Math.PI, roll, peak, age: 0, life });
+      }, tool('autoSqueeze'));
+      every('stir' + s, 6, () => hand(d, 'stir', { life: rnd(.8, 2), r: rnd(.03, .07), speed: rnd(.12, .4), turn: rnd(-4, 4) }), tool('autoStir'));
+      // Keep the oil level steady, as a careful operator would. The engine applies this to big pools only.
+      d.bias = Math.max(-.02, Math.min(.02, (level - d.coverage) * .12));
+    }
   };
 
   /* ----- music ----- */
@@ -235,7 +242,8 @@ LL.createShow = (E, set) => {
       const v = band(lo, hi); A['max' + k] = Math.max(.08, v, (A['max' + k] || .2) * Math.exp(-dt * .12)); A['min' + k] = Math.min(v, (A['min' + k] ?? v) + dt * .12);
       let n = Math.max(0, (v - A['min' + k]) / Math.max(.06, A['max' + k] - A['min' + k])); n *= n; L[k] += (n - L[k]) * (1 - Math.exp(-dt * (n > L[k] ? 30 : 9)));
     }
-    if (L.high > .8 && set.auto) every('hat', 1.5, () => { const d = pick([E.top, E.top, ...E.dishes.slice(1)]); if (Math.random() < .5) hand(d, 'alcohol', { life: .04, r: rnd(.015, .035) }); else if ((d.ink || 0) < .7) apply(d, 'spatter', [.5, .5], [rnd(.3, .7), rnd(.3, .7)], { r: rnd(.015, .035), ink: LL.absorb(pick(kit(d))) }); }, dt);
+    const busy = E.dishes.filter((d) => auto(d, 'autoPace') > 0);   // the hi-hats flick at the dishes the autopilot is working
+    if (L.high > .8 && set.auto && busy.length) every('hat', 1.5, () => { const d = pick(busy); const al = auto(d, 'autoAlcohol'), dy = auto(d, 'autoDye'); if (al + dy <= 0) return; if (Math.random() < al / (al + dy)) hand(d, 'alcohol', { life: .04, r: rnd(.015, .035) }); else if ((d.ink || 0) < .7) apply(d, 'spatter', [.5, .5], [rnd(.3, .7), rnd(.3, .7)], { r: rnd(.015, .035), ink: LL.absorb(pick(kit(d))) }); }, dt);
     return true;
   };
 
