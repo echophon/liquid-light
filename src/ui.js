@@ -47,7 +47,7 @@ LL.boot = (E) => {
     $('dyes').classList.toggle('off', !USES_DYE.includes(pose.tool));
     onDish();
   };
-  let onDish = () => {};   // the control panel follows the dish you are working on
+  let onDish = () => {}, eqInfo = () => {};   // the control panel (and the EQ's readout) follow the dish you are working on
   for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) {
     $(box).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose[key] = b.dataset[key]; if (key === 'dye' && !USES_DYE.includes(pose.tool)) pose.tool = 'dye'; syncTray(); });
     $(box).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$(box).querySelectorAll('button')], b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
@@ -58,19 +58,21 @@ LL.boot = (E) => {
   const pct = (v) => `${Math.round(v * 100)}%`, rpm = (v) => Math.abs(v) < .025 ? 'Still' : `${(+v).toFixed(2)} rpm`, sag = (v) => v < .02 ? 'Flat' : pct(v);
   // [key, label, min, max, step, format]. The Dish rows belong to the dish picked in the tabs (the one your tools reach).
   const GROUPS = [
+    ['Picture', [['picSize', 'Size', .3, 1.6, .01, pct]]],
     ['Show', [['energy', 'Autopilot', 0, 1, .01, pct], ['size', 'Pour size', .05, 1, .01, pct], ['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)],
       ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`], ['layers', 'Dishes', 1, 3, 1, (v) => ['One', 'Two', 'Three'][v - 1]]]],
-    ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Camera feedback', 0, 1, .01, pct],
-      ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct]]],
     ['Dish', [['spin', 'Turntable', -2, 2, .05, rpm], ['curve', 'Glass curve', 0, 1, .01, sag], ['heat', 'Lamp heat', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct],
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
+    ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Feedback', 0, 1, .01, pct],
+      ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct]]],
   ];
   const ROWS = GROUPS.flatMap(([, rows, own]) => rows.map((r) => [...r, !!own]));
   const NAMES = { Top: 'Upper', Middle: 'Middle', Bottom: 'Lower' }, side = () => pose.dish[0].toUpperCase() + pose.dish.slice(1);
   const keyOf = (k, own) => own ? k + side() : k;
-  $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => `<section${own ? ' class="own"' : ''}><div class="head"><h2 id="h-${n}">${n}</h2>${own ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}</div>`
-    + rows.map(([k, l, a, b, st]) => `<label for="s-${k}"><span>${l}</span><input id="s-${k}" type="range" min="${a}" max="${b}" step="${st}"><output id="o-${k}"></output></label>`).join('') + '</section>').join('');
-  $('recipes').innerHTML = LL.RECIPES.map((r) => `<button data-r="${r.name}" aria-pressed="false">${r.name}</button>`).join('');
+  $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => `<section><div class="head"><h2 id="h-${n}">${n}</h2>${own ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}${n === 'Show' ? '<div class="chips"><button id="song" title="A speaker under the dishes plays whatever you play, and each dish shakes to its own band of it: set them in the EQ at the top left. You can also drop an audio file anywhere.">Play a track</button><button id="mic" hidden>Microphone</button><button id="mute" hidden>Stop</button></div>' : ''}${n === 'Picture' ? '<div class="chips"><button id="pic" title="Lay a picture on the lamp, under the dishes. You can also drop an image anywhere.">Load picture…</button><button id="nopic" hidden>Remove</button></div>' : ''}</div>`
+    + rows.map(([k, l, a, b, st]) => `<label for="s-${k}"><span>${l}</span><input id="s-${k}" type="range" min="${a}" max="${b}" step="${st}"><output id="o-${k}"></output></label>`).join('')
+    + (n === 'Show' ? '<p id="track" hidden></p>' : '') + '</section>').join('');
+  $('recipes').innerHTML = LL.RECIPES.map((r) => `<option value="${r.name}">${r.name}</option>`).join('');
   $('detail').innerHTML = ['auto', ...E.TIERS.map((t) => t.name)].map((n) => `<option value="${n}">${n === 'auto' ? 'Automatic' : n}</option>`).join('');
   const sync = () => {
     for (const [k, l, a, b, , f, own] of ROWS) {
@@ -80,14 +82,15 @@ LL.boot = (E) => {
     // One dish on the lamp: nothing to pick. Otherwise a tab for each dish on it.
     const tabs = $('sides'), many = E.dishes.length > 1; tabs.hidden = !many;
     for (const b of tabs.children) { b.hidden = !E.dishes.includes(E[b.dataset.side.toLowerCase()]); const on = b.dataset.side === side(); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
-    for (const b of $('recipes').children) b.setAttribute('aria-pressed', b.dataset.r === set.recipe);
+    $('recipes').value = set.recipe;
     $('auto').setAttribute('aria-pressed', set.auto); $('detail').value = set.detail;
+    eqInfo();
   };
   onDish = sync;
   for (const [k, , , , , , own] of ROWS) $('s-' + k).addEventListener('input', (e) => { set[keyOf(k, own)] = +e.target.value; sync(); save(); });
   $('sides').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose.dish = b.dataset.side.toLowerCase(); syncTray(); });
   $('sides').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$('sides').children].filter((b) => !b.hidden), b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
-  $('recipes').addEventListener('click', (e) => { const r = e.target.dataset.r; if (!r) return; set.recipe = r; set.tablet = S.recipe().tablet; S.freshPlate(); sync(); save(); });
+  $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; set.tablet = S.recipe().tablet; S.freshPlate(); sync(); save(); });
   $('detail').addEventListener('change', (e) => { set.detail = e.target.value; E.setTier(tierOf()); save(); });
   $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { recipe: set.recipe, tablet: S.recipe().tablet }); E.setTier(tierOf()); sync(); save(); });
   const act = {
@@ -98,12 +101,29 @@ LL.boot = (E) => {
   };
   for (const k in act) $(k).addEventListener('click', act[k]);
   $('full').hidden = !document.fullscreenEnabled;
+
+  /* ---------- a picture on the lamp ---------- */
+  // Kept for next time as a JPEG (white where the image was transparent: bare paper), if it fits in local storage.
+  const PIC = 'liquid-light-picture';
+  const picShown = (on) => { $('nopic').hidden = !on; $('s-picSize').closest('label').hidden = !on; $('pic').textContent = on ? 'Change…' : 'Load picture…'; };
+  const lay = (img, keep) => {
+    E.setPicture(LL.paper(img)); picShown(true); if (!keep) return;
+    try { const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = Object.assign(document.createElement('canvas'), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) }), x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); localStorage.setItem(PIC, c.toDataURL('image/jpeg', .9));
+    } catch { localStorage.removeItem(PIC); note('On the lamp, but too big to keep for next time'); }
+  };
+  const open = (src, keep) => new Promise((ok, no) => { const img = new Image(); img.onload = () => { lay(img, keep); ok(); }; img.onerror = no; img.src = src; });
+  const picture = (f) => { const u = URL.createObjectURL(f); open(u, true).then(() => note('On the lamp, under the dishes'), () => note('That picture would not open')).finally(() => URL.revokeObjectURL(u)); };
+  $('pic').addEventListener('click', () => $('picfile').click());
+  $('picfile').addEventListener('change', (e) => { if (e.target.files[0]) picture(e.target.files[0]); e.target.value = ''; });
+  $('nopic').addEventListener('click', () => { E.setPicture(null); picShown(false); localStorage.removeItem(PIC); });
+  picShown(false); { const kept = localStorage.getItem(PIC); if (kept) open(kept, false).catch(() => localStorage.removeItem(PIC)); }
   sync();
   // The panel stops just above the tray, however tall the tray grows (it wraps on narrow screens, and grows a dish picker).
   new ResizeObserver(([e]) => document.documentElement.style.setProperty('--foot', `${Math.ceil(e.target.getBoundingClientRect().height)}px`)).observe(document.querySelector('footer'));
 
   /* ---------- music ---------- */
-  const heard = () => { $('mute').hidden = !S.music.src; $('track').hidden = !S.music.name; $('track').textContent = S.music.name ? `Listening to ${S.music.name}` : ''; };
+  const heard = () => { eqInfo(); $('mute').hidden = !S.music.src; $('track').hidden = !S.music.name; $('track').textContent = S.music.name ? `Listening to ${S.music.name}` : ''; };
   const play = (f) => S.music.file(f).then(heard, () => { S.music.stop(); heard(); note('That file would not play'); });
   $('song').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', (e) => { if (e.target.files[0]) play(e.target.files[0]); e.target.value = ''; });
@@ -112,7 +132,99 @@ LL.boot = (E) => {
   if (navigator.mediaDevices?.getUserMedia && (policy ? policy.allowsFeature('microphone') : self === top)) $('mic').hidden = false;
   $('mic').addEventListener('click', () => S.music.mic().then(heard, () => note('The microphone was not allowed')));
   addEventListener('dragover', (e) => e.preventDefault());
-  addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) play(f); });
+  addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (!f) return; if (f.type.startsWith('image/')) picture(f); else play(f); });
+
+  /* ---------- the speaker's EQ ---------- */
+  // The music's spectrum on a log scale, and over it each dish's band: a bell at its frequency, as tall as its gain,
+  // glowing with how hard that band is shaking the dish now. Drag a handle to move it; scroll to widen it.
+  const eq = $('eqc'), ex = eq.getContext('2d'), F0 = 20, F1 = 16000, B = LL.BANDS, SIDE_OF = { top: 'Top', middle: 'Middle', bottom: 'Bottom' };
+  const HUE = { Top: '#ffb347', Middle: '#5fd0bf', Bottom: '#ff7ab8' };
+  let EW = 0, EH = 0, spec = null, eqDrag = null;
+  const xOf = (f) => Math.log(f / F0) / Math.log(F1 / F0) * EW, yOf = (g) => EH - 5 - g / 2 * (EH - 14);
+  const hz = (f) => f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`;
+  const bandOf = (sd) => ({ f: set['band' + sd], w: set['bandWidth' + sd], g: set['bandGain' + sd] });
+  const live = () => E.dishes.map((d) => LL.SIDES[E.all.indexOf(d)]);
+  eqInfo = () => {
+    const sd = side(), b = bandOf(sd), many = E.dishes.length > 1;
+    $('eqinfo').innerHTML = !S.music.src ? 'Silent: play a track or drop an audio file' : set.speaker < .01 ? 'The speaker is off (Controls → Show)'
+      : `<b>${many ? NAMES[sd] + ' dish' : 'Dish'}</b> · ${hz(b.f)} · ${b.w.toFixed(1)} oct · ${Math.round(b.g * 100)}%`;
+    $('eq').classList.toggle('live', !!S.music.src);
+  };
+  const setBand = (sd, f, w, g) => {
+    if (f !== undefined) set['band' + sd] = Math.max(B.lo, Math.min(B.hi, f));
+    if (w !== undefined) set['bandWidth' + sd] = Math.max(.3, Math.min(4, w));
+    if (g !== undefined) set['bandGain' + sd] = Math.max(0, Math.min(2, g));
+    eqInfo(); save();
+  };
+  // The handle nearest the pointer (within reach), or else the band whose middle is nearest across.
+  const nearest = (x, y, reach) => {
+    let best = null, bd = 1e9;
+    for (const sd of live()) { const b = bandOf(sd), d = Math.hypot(xOf(b.f) - x, reach ? yOf(b.g) - y : 0); if (d < bd) { bd = d; best = sd; } }
+    return reach && bd > reach ? nearest(x, y, 0) : best;
+  };
+  const pick = (sd) => { const n = sd.toLowerCase(); if (pose.dish !== n) { pose.dish = n; syncTray(); } };
+  const local = (e) => { const r = eq.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  eq.addEventListener('pointerdown', (e) => {
+    const [x, y] = local(e), sd = nearest(x, y, 22); if (!sd) return;
+    eq.setPointerCapture(e.pointerId); pick(sd); const b = bandOf(sd); eqDrag = { sd, x, y, f: b.f, g: b.g }; eqInfo();
+  });
+  eq.addEventListener('pointermove', (e) => {
+    if (!eqDrag) return; const [x, y] = local(e), D = eqDrag;   // relative, so grabbing a handle never makes it jump
+    setBand(D.sd, D.f * Math.pow(F1 / F0, (x - D.x) / EW), undefined, D.g - (y - D.y) / ((EH - 14) / 2));
+  });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) eq.addEventListener(n, () => { eqDrag = null; });
+  eq.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); const [x, y] = local(e), sd = nearest(x, y, 40); if (!sd) return; pick(sd); setBand(sd, undefined, bandOf(sd).w * Math.exp(e.deltaY * .0015)); }, { passive: false });
+  eq.addEventListener('dblclick', (e) => { const [x, y] = local(e), sd = nearest(x, y, 22); if (sd) setBand(sd, B.band[sd], B.bandWidth, B.bandGain); });
+  eq.addEventListener('keydown', (e) => {
+    const sd = side(), b = bandOf(sd), k = e.key;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') setBand(sd, b.f * Math.pow(2, (k === 'ArrowRight' ? 1 : -1) / (e.shiftKey ? 24 : 6)));
+    else if ((k === 'ArrowUp' || k === 'ArrowDown') && e.shiftKey) setBand(sd, undefined, b.w + (k === 'ArrowUp' ? .1 : -.1));
+    else if (k === 'ArrowUp' || k === 'ArrowDown') setBand(sd, undefined, undefined, b.g + (k === 'ArrowUp' ? .05 : -.05));
+    else return;
+    e.preventDefault();
+  });
+  const drawEQ = (dt) => {
+    const dpr = Math.min(2, devicePixelRatio || 1), r = eq.getBoundingClientRect();
+    if (!r.width) return;
+    if (EW !== r.width || EH !== r.height) { EW = r.width; EH = r.height; eq.width = Math.round(EW * dpr); eq.height = Math.round(EH * dpr); spec = new Float32Array(Math.ceil(EW) + 1); }
+    ex.setTransform(dpr, 0, 0, dpr, 0, 0); ex.clearRect(0, 0, EW, EH);
+    ex.fillStyle = '#000a'; ex.fillRect(0, 0, EW, EH);
+    // Octave lines, and a few labels along the bottom.
+    ex.font = '600 9px "Albert Sans",sans-serif'; ex.textBaseline = 'top';
+    for (const [f, l] of [[50], [100, '100'], [200], [500], [1000, '1k'], [2000], [5000], [10000, '10k']]) {
+      const x = Math.round(xOf(f)) + .5; ex.fillStyle = l ? '#3a3431' : '#26211f'; ex.fillRect(x, 0, 1, EH); if (l) { ex.fillStyle = '#7d7368'; ex.fillText(l, x + 3, 3); }
+    }
+    ex.fillStyle = '#26211f'; ex.fillRect(0, Math.round(yOf(1)) + .5, EW, 1);   // unity gain
+    // The music, from the long window the speaker listens with: per column, the loudest bin it covers.
+    const A = S.music, on = !!A.src;
+    if (on && A.spec) {
+      const bin = A.ctx.sampleRate / A.lo.fftSize, n = A.spec.length, a = 1 - Math.exp(-dt * 7);
+      for (let x = 0; x <= EW; x++) {
+        const f0 = F0 * Math.pow(F1 / F0, x / EW), f1 = F0 * Math.pow(F1 / F0, (x + 1) / EW), k0 = f0 / bin, k1 = f1 / bin; let db = -200;
+        if (k1 - k0 < 1) { const k = Math.min(n - 2, Math.floor(k0)), t = k0 - k; db = A.spec[k] * (1 - t) + A.spec[k + 1] * t; }
+        else for (let k = Math.ceil(k0); k <= Math.min(n - 1, k1); k++) db = Math.max(db, A.spec[k]);
+        const v = Math.max(0, Math.min(1, (db + 95) / 70)); spec[x] = v > spec[x] ? v : spec[x] + (v - spec[x]) * a;
+      }
+    } else spec?.fill(0);
+    ex.beginPath(); ex.moveTo(0, EH);
+    for (let x = 0; x <= EW; x++) ex.lineTo(x, EH - spec[x] * (EH - 4));
+    ex.lineTo(EW, EH); ex.closePath(); ex.fillStyle = '#f3ecdf2a'; ex.fill(); ex.strokeStyle = '#f3ecdf66'; ex.lineWidth = 1; ex.stroke();
+    // Each dish's band: the bell of its two band-passes, filled as brightly as it is moving the dish now.
+    const sel = side(), quiet = set.speaker < .01;
+    for (const sd of [...live()].sort((p, q) => (p === sel) - (q === sel))) {
+      const b = bandOf(sd), lv = on ? S.levels.bands?.[LL.SIDES.indexOf(sd)] || 0 : 0, c = HUE[sd], me = sd === sel;
+      // only the bell's own span: where it has fallen to nothing, it leaves the floor to the others
+      const span = b.w * 1.5, xa = Math.max(0, xOf(b.f / Math.pow(2, span))), xb = Math.min(EW, xOf(b.f * Math.pow(2, span))), bell = new Path2D();
+      for (let x = xa; x <= xb + 1; x += 2) { const o = Math.log2(F0 * Math.pow(F1 / F0, Math.min(x, xb) / EW) / b.f) * 2 / b.w; bell.lineTo(Math.min(x, xb), yOf(b.g / (1 + o * o * o * o))); }
+      const fill = new Path2D(bell); fill.lineTo(xb, yOf(0)); fill.lineTo(xa, yOf(0)); fill.closePath();
+      ex.globalAlpha = quiet ? .06 : .1 + .45 * lv; ex.fillStyle = c; ex.fill(fill);
+      ex.globalAlpha = quiet ? .3 : me ? 1 : .6; ex.strokeStyle = c; ex.lineWidth = me ? 1.6 : 1; ex.stroke(bell);
+      const hx = xOf(b.f), hy = yOf(b.g), R = me ? 8 : 6.5;
+      ex.globalAlpha = quiet ? .4 : 1; ex.beginPath(); ex.arc(hx, hy, R, 0, 7); ex.fillStyle = me ? c : '#12100f'; ex.fill(); ex.strokeStyle = c; ex.lineWidth = 1.5; ex.stroke();
+      ex.fillStyle = me ? '#12100f' : c; ex.font = '700 9px "Albert Sans",sans-serif'; ex.textAlign = 'center'; ex.textBaseline = 'middle'; ex.fillText(NAMES[sd][0], hx, hy + .5); ex.textAlign = 'left'; ex.textBaseline = 'top';
+      ex.globalAlpha = 1;
+    }
+  };
 
   /* ---------- hands on the dishes ---------- */
   const at = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
@@ -185,7 +297,7 @@ LL.boot = (E) => {
     if (grab) { const w = Math.max(-25, Math.min(25, grab.turned / dt)); grab.turned = 0; grab.d.handOmega = grab.d.handOmega * .5 + w * .5; }
     if (!frozen) { S.update(dt); E.step(dt, S.time, S.physics); }
     if (E.dishes.length !== shownLayers) syncTray();
-    E.render(S.time, S.optics()); drawPlatter();
+    E.render(S.time, S.optics()); drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
     // Gaps from a hidden tab don't count, but a GPU that has fallen to a few frames a second must: that is when
     // lowering the detail matters most. Slowness is timed in seconds, so it is caught as fast at 4 fps as at 50.
     if (!document.hidden && now - away > 1000) {
@@ -195,7 +307,7 @@ LL.boot = (E) => {
         if (slowFor > (avg > 40 ? .6 : 1.2) && E.tier < E.TIERS.length - 1) { E.setTier(E.tier + 1); slowFor = 0; settle = 0; avg = 16.7; }
       }
     }
-    if (now - shown > 500) { shown = now; if (!$('panel').hidden) $('fps').textContent = `${Math.round(1000 / avg)} frames a second, ${E.TIERS[E.tier].name.toLowerCase()} detail. ${gpu}`; }
+    if (now - shown > 500) { shown = now; if (!$('panel').hidden) { $('fps').textContent = `${Math.round(1000 / avg)} fps, ${E.TIERS[E.tier].name.toLowerCase()} detail`; $('fps').title = gpu; } }
   };
   requestAnimationFrame(tick);
   stage.addEventListener('webglcontextlost', (e) => { e.preventDefault(); note('The graphics card reset. Reload to relight the lamp.', true); });

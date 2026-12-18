@@ -195,6 +195,13 @@ LL.createEngine = (canvas) => {
   };
   // Three nested clock glasses, smallest on top. The middle one is partly out of focus, so it runs a step coarser.
   const grids = (i) => { const t = TIERS[i], m = TIERS[Math.min(TIERS.length - 1, i + 1)]; return [[t.nv, t.nd], [m.nv, m.nd], [t.nv, t.nd]]; };
+  // A picture on the lamp: a canvas from LL.paper, or null to take it away.
+  const picTex = (src) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return { t, w: src.width, h: src.height }; };
+  const noPic = picTex(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); let pic = null;
+  E.setPicture = (cv) => { if (pic) gl.deleteTexture(pic.t); pic = cv ? picTex(cv) : null; };
   E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
   E.start = (tier) => {
     E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
@@ -213,7 +220,7 @@ LL.createEngine = (canvas) => {
   E.view = (zoom) => { const a = canvas.width / canvas.height; return a >= 1 ? [1 / zoom, 1 / zoom / a] : [a / zoom, 1 / zoom]; };
   /** Screen fraction (0..1, y down) to uv inside a dish. */
   E.toDish = (dish, sx, sy, zoom, pan) => {
-    const v = E.view(zoom), x = (sx - .5) * v[0] + pan[0], y = (.5 - sy) * v[1] + pan[1], c = Math.cos(-dish.angle), s = Math.sin(-dish.angle), k = dish.scale;
+    const o = dish.look || [0, 0], v = E.view(zoom), x = (sx - .5) * v[0] + pan[0] - o[0], y = (.5 - sy) * v[1] + pan[1] - o[1], c = Math.cos(-dish.angle), s = Math.sin(-dish.angle), k = dish.scale;
     return [(x * c - y * s) / k + .5, (x * s + y * c) / k + .5];
   };
   // k: the physics, or a function giving each dish its own
@@ -223,10 +230,12 @@ LL.createEngine = (canvas) => {
     frame++; for (const d of E.dishes) d.optics();
     const T = E.top, M = E.middle, B = E.bottom, view = E.view(v.zoom);
     const edge = Math.max(.04, Math.min(.5, .17 * T.nd * view[0] / T.scale / canvas.width));
-    const common = { uView: view, uPan: v.pan, uLens: v.lens, uDensity: v.density, uTime: time, uFeed: v.feedback, uGain: v.gain, uLamp: v.lamp.flat(), uTablet: v.tablet, uRip: v.ripple || [0, 0, 0, 0], uPrev: scene.r.t };
+    const common = { uView: view, uPan: v.pan, uLens: v.lens, uDensity: v.density, uTime: time, uFeed: v.feedback, uGain: v.gain, uLamp: v.lamp.flat(), uTablet: v.tablet, uRip: v.ripple || [0, 0, 0, 0], uPrev: scene.r.t,
+      // The sheet: its longer side is picSize across, in units of the upper dish (the lamp lies still under all three).
+      uPic: (pic || noPic).t, uPicS: pic ? ((a, s) => [a >= 1 ? s : s * a, a >= 1 ? s / a : s, 1, 0])(pic.w / pic.h, .5 * (v.picSize ?? 1)) : [1, 1, 0, 0] };
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
     const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uBelow: under,
-      uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m });
+      uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m, uLook: d.look || [0, 0, 0, 0] });
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
     // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.
     const own = (d) => (v.dishes || [])[E.all.indexOf(d)] || { lens: 1, dye: 1 };

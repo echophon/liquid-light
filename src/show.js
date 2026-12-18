@@ -34,17 +34,32 @@ LL.DROP = { core: 30, ring: 3, r0: .008, tau: [1.4, 3.6], bead: .0075 };
 LL.dropMass = (R, core, ring) => Math.PI * R * R * (core * .16 + ring * 1.16);
 
 LL.DEFAULTS = {
-  recipe: 'Primaries', layers: 1, auto: true, energy: .3, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto',
+  recipe: 'Primaries', layers: 1, auto: true, energy: .3, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto', picSize: .85,
 };
 // What each dish has its own of: the key is the name and the dish, as in tensionTop or lensBottom.
 LL.SIDES = ['Top', 'Middle', 'Bottom'];
 LL.PER_DISH = { spin: 0, curve: .5, heat: 0, tension: .5, thick: .3, oilThick: .3, dye: 1.15, lens: .35 };
 for (const [k, v] of Object.entries(LL.PER_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = v;
+/* What each dish hears of the speaker: a band of the music (its centre in Hz, its width in octaves) and how hard that
+   band shakes it. Like an EQ: the upper dish takes the kick, the middle the low mids, the lower the snap up top. */
+LL.BANDS = { band: { Top: 70, Middle: 400, Bottom: 2500 }, bandWidth: 1.5, bandGain: 1, lo: 25, hi: 12000 };
+for (const s of LL.SIDES) Object.assign(LL.DEFAULTS, { ['band' + s]: LL.BANDS.band[s], ['bandWidth' + s]: LL.BANDS.bandWidth, ['bandGain' + s]: LL.BANDS.bandGain });
 
 /* The clock glass is a rigid curved lid floating on a thin film. Its gap is g(q) = h + curve*|q|^2 + a.q (q from the centre).
    A squeeze film resists closing with a force that grows as the gap shrinks, so a press lands fast and then cushions,
    and the lid lifts back slowly. K: the film's spring back to rest; c: its viscous damping; Kt, kT, ct: the same for tipping. */
-LL.GLASS = { K: 2.4, c: .2, Kt: 5, kT: 24, ct: .4, curve: 3, min: .22, max: 1.8, couple: .8, hand: 22, handTilt: 40, reach: .485 };
+LL.GLASS = { K: 2.4, c: .2, Kt: 5, kT: 24, ct: .4, curve: 3, min: .22, max: 1.8, couple: .8, hand: 22, handTilt: 40, reach: .485,
+  // Tipping has inertia, so a glass let go rocks back to level. The film damps it, the more the thinner it is (a hard
+  // press stays cushioned; on a deeper film the glass rocks a few times), and a fingertip on the rim damps it too.
+  inertia: .03, film: .2, air: .03, finger: 1.5,
+  // Sideways and around: friction at the fingertip drags the rim with the hand (mu, by how hard it presses). The glass
+  // rests centred in the dish below (k, c: a soft, lightly damped spring), and a rocking curved glass rolls, so it sways
+  // a little as it rocks (roll). Twisting turns the dish, and its turntable settles it back. slosh: how much the liquid
+  // feels the glass's sideways acceleration (as it feels tilt).
+  slide: { k: 48, c: 3.2, mu: 5, max: .05, roll: .014, twist: .3, inertia: .11, slosh: .3 },
+  // What the moving glass does to the light: tipped, the liquid under it is a wedge, a prism that shifts the view of
+  // everything beneath (wedge); the tipped lid also shifts the view of its own dish (lid).
+  optics: { wedge: .012, lid: .005 } };
 /* A big speaker under the platter. Its cone shakes the glass in one of a drum's standing waves (the rim stays still), and
    the bass note picks which: [m, zero of J_m, frequency over the lowest]. In a Hele-Shaw cell any change of gap pushes
    liquid out of where it closes and draws it into where it opens, so each kick moves the whole dish at once, in that
@@ -195,16 +210,22 @@ LL.createShow = (E, set) => {
     if (!A.ctx) {
       A.ctx = new (window.AudioContext || window.webkitAudioContext)(); A.an = A.ctx.createAnalyser(); A.an.fftSize = 1024; A.an.smoothingTimeConstant = 0;
       A.an.minDecibels = -70; A.an.maxDecibels = -10; A.bins = new Uint8Array(A.an.frequencyBinCount);
-      // The speaker's own path: two low-passes (24 dB an octave above 150 Hz), then a long window for the bass note.
-      A.lp = [0, 1].map(() => Object.assign(A.ctx.createBiquadFilter(), { type: 'lowpass' })); A.lp.forEach((f) => { f.frequency.value = 150; f.Q.value = .6; });
-      A.lo = A.ctx.createAnalyser(); A.lo.fftSize = 4096; A.lo.smoothingTimeConstant = 0; A.lp[0].connect(A.lp[1]); A.lp[1].connect(A.lo);
-      A.wave = new Float32Array(A.lo.fftSize); A.spec = new Float32Array(A.lo.frequencyBinCount);
+      // A long window over the whole mix: the spectrum the EQ draws, and where each band finds its note.
+      A.lo = A.ctx.createAnalyser(); A.lo.fftSize = 4096; A.lo.smoothingTimeConstant = 0; A.spec = new Float32Array(A.lo.frequencyBinCount);
+      // Each dish's band: two band-passes in a row (steep sides), then a short window for its level (the last 5 ms).
+      A.bands = LL.SIDES.map(() => {
+        const f = [0, 1].map(() => Object.assign(A.ctx.createBiquadFilter(), { type: 'bandpass' })), an = A.ctx.createAnalyser(); an.fftSize = 256;
+        f[0].connect(f[1]); f[1].connect(an); return { f, an, wave: new Float32Array(256), max: .05, at: [0, 0] };
+      });
     }
     A.ctx.resume(); return A.ctx;
   };
   A.stop = () => { if (A.el) { A.el.pause(); URL.revokeObjectURL(A.el.src); A.el = null; } if (A.stream) { A.stream.getTracks().forEach((t) => t.stop()); A.stream = null; } if (A.src) { A.src.disconnect(); A.src = null; } try { A.an?.disconnect(); } catch {} A.name = ''; };
-  A.file = async (f) => { const c = ctx(); A.stop(); const el = new Audio(URL.createObjectURL(f)); el.loop = true; A.el = el; A.src = c.createMediaElementSource(el); A.src.connect(A.an); A.src.connect(A.lp[0]); A.an.connect(c.destination); A.name = f.name; await el.play(); };
-  A.mic = async () => { const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); const c = ctx(); A.stop(); A.stream = st; A.src = c.createMediaStreamSource(st); A.src.connect(A.an); A.src.connect(A.lp[0]); A.name = 'Microphone'; };
+  const wire = (src) => { A.src = src; src.connect(A.an); src.connect(A.lo); for (const b of A.bands) src.connect(b.f[0]); };
+  A.file = async (f) => { const c = ctx(); A.stop(); const el = new Audio(URL.createObjectURL(f)); el.loop = true; A.el = el; wire(c.createMediaElementSource(el)); A.an.connect(c.destination); A.name = f.name; await el.play(); };
+  A.mic = async () => { const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); const c = ctx(); A.stop(); A.stream = st; wire(c.createMediaStreamSource(st)); A.name = 'Microphone'; };
+  // A band's edges, from its centre and width in octaves.
+  S.band = (i) => { const s = LL.SIDES[i], f = set['band' + s] ?? LL.BANDS.band[s], w = set['bandWidth' + s] ?? LL.BANDS.bandWidth; return { f, w, lo: f / Math.pow(2, w / 2), hi: f * Math.pow(2, w / 2), gain: set['bandGain' + s] ?? 1 }; };
 
   const listen = (dt) => {
     const L = S.levels; if (!A.src) { L.bass = L.mid = L.high = 0; return false; }
@@ -219,16 +240,20 @@ LL.createShow = (E, set) => {
   };
 
   /* ----- the speaker ----- */
-  // What it plays: the music's bass, as a level 0..1 and its note. With no music it stays still.
+  // What each dish hears: its band of the music, as a level 0..1 (against that band's own recent peak, so a quiet
+  // band still moves its dish) and the band's strongest note. With no music it stays still.
   const hear = (dt) => {
-    A.lo.getFloatTimeDomainData(A.wave); A.lo.getFloatFrequencyData(A.spec);
-    let e = 0; for (let i = A.wave.length - 256; i < A.wave.length; i++) e += A.wave[i] * A.wave[i];   // the last 5 ms
-    const amp = Math.sqrt(e / 256) * 1.41; A.bassMax = Math.max(.02, amp, (A.bassMax || .1) * Math.exp(-dt * .08));
-    const level = Math.max(0, amp / A.bassMax - .12) / .88;
-    const hz = A.ctx.sampleRate / A.lo.fftSize; let bi = 0, bv = -1e9;
-    for (let i = Math.ceil(28 / hz); i <= 170 / hz; i++) if (A.spec[i] > bv) { bv = A.spec[i]; bi = i; }
-    const a = A.spec[bi - 1], c = A.spec[bi + 1], den = a - 2 * bv + c, off = den < 0 ? Math.max(-.5, Math.min(.5, .5 * (a - c) / den)) : 0;
-    return [level, (bi + off) * hz];
+    A.lo.getFloatFrequencyData(A.spec); const hz = A.ctx.sampleRate / A.lo.fftSize, out = [];
+    A.bands.forEach((b, i) => {
+      const B = S.band(i), Q = Math.sqrt(Math.pow(2, B.w)) / (Math.pow(2, B.w) - 1) / 1.55;   // two in a row are narrower: widen each to keep the width
+      if (b.at[0] !== B.f || b.at[1] !== Q) { for (const f of b.f) { f.frequency.setValueAtTime(B.f, A.ctx.currentTime); f.Q.setValueAtTime(Q, A.ctx.currentTime); } b.at = [B.f, Q]; }
+      b.an.getFloatTimeDomainData(b.wave); let e = 0; for (const v of b.wave) e += v * v;
+      const amp = Math.sqrt(e / 256) * 1.41; b.max = Math.max(.012, amp, b.max * Math.exp(-dt * .08));
+      let bi = 0, bv = -1e9; for (let k = Math.max(1, Math.floor(B.lo / hz)); k <= Math.min(A.spec.length - 2, Math.ceil(B.hi / hz)); k++) if (A.spec[k] > bv) { bv = A.spec[k]; bi = k; }
+      const a = A.spec[bi - 1], c = A.spec[bi + 1], den = a - 2 * bv + c, off = den < 0 ? Math.max(-.5, Math.min(.5, .5 * (a - c) / den)) : 0;
+      out.push(Math.max(0, amp / b.max - .12) / .88, bi ? (bi + off) * hz : B.f);
+    });
+    return out;
   };
   // Music reaches the analyser before it leaves the speakers: hold what it heard until it would be heard.
   const heardLog = [];
@@ -237,28 +262,35 @@ LL.createShow = (E, set) => {
     while (heardLog.length > 2 && heardLog[1][0] <= t - lag) heardLog.shift();
     return heardLog[0].slice(1);
   };
-  S.spk = { x: 0, v: 0, rate: 0, pitch: 50, ripple: 0, rphase: 0, psi: 0 };
+  S.spk = { ripple: 0, rphase: 0, psi: 0, pitch: 50 };
   const speaker = (dt, hearing, wall) => {
-    const K = S.spk, P = LL.SPEAKER;
-    let [level, pitch] = hearing ? delayed(wall, hear(dt)) : [0, K.pitch];
+    const K = S.spk, P = LL.SPEAKER, M = P.modes;
+    const heardNow = hearing ? delayed(wall, hear(dt)) : null;
     if (!hearing) heardLog.length = 0;
-    S.levels.speaker = level;
-    // The cone and the glass on it: a stiff, well-damped spring, so a kick lands within a frame.
-    const w = P.response, x0 = K.x, n = 8;
-    for (let k = 0; k < n; k++) { const s = dt / n; K.v += (w * w * (level - K.x) - 1.7 * w * K.v) * s; K.x += K.v * s; }
-    K.rate = (K.x - x0) / dt;
-    if (level > .08) K.pitch += (pitch - K.pitch) * (1 - Math.exp(-dt * 14));
-    K.ripple += (Math.max(0, level - .35) / .65 - K.ripple) * (1 - Math.exp(-dt * (level > K.ripple ? 25 : 5)));
+    S.levels.bands = [0, 0, 0]; let rip = 0, ripPitch = K.pitch;
+    E.all.forEach((d, i) => {
+      // Each dish's cone and the glass on it: a stiff, well-damped spring, so a kick lands within a frame.
+      // (d.woofer: its motion. The engines' d.cone is the drum-shape texture this drives: a different thing.)
+      const C = d.woofer = d.woofer || { x: 0, v: 0, rate: 0, pitch: 0 }, B = S.band(i), on = E.dishes.includes(d);
+      const level = heardNow && on ? heardNow[2 * i] : 0, pitch = heardNow ? heardNow[2 * i + 1] : B.f;
+      S.levels.bands[i] = level;
+      const w = P.response, x0 = C.x, n = 8;
+      for (let k = 0; k < n; k++) { const s = dt / n; C.v += (w * w * (level - C.x) - 1.7 * w * C.v) * s; C.x += C.v * s; }
+      C.rate = (C.x - x0) / dt;
+      if (!C.pitch || level > .08) C.pitch = C.pitch ? C.pitch + (pitch - C.pitch) * (1 - Math.exp(-dt * 14)) : pitch;
+      // The note picks the drum shape: low in the band pumps the middle, higher rocks the dish or rings it.
+      // Crossfade the two nearest shapes on a log scale.
+      const t = Math.max(0, Math.min(1, Math.log(C.pitch / B.lo) / Math.log(B.hi / B.lo))), r = t * Math.log(M[M.length - 1][2]);
+      let j = 0; while (j < M.length - 2 && Math.log(M[j + 1][2]) < r) j++;
+      const f = Math.max(0, Math.min(1, (r - Math.log(M[j][2])) / (Math.log(M[j + 1][2]) - Math.log(M[j][2])))), sm = f * f * (3 - 2 * f);
+      const amp = set.speaker * P.depth * B.gain;
+      d.speaker = on ? [-C.x * amp, -C.rate * amp, K.psi - d.angle, 0, M[j][0], M[j][1], 1 - sm, 0, M[j + 1][0], M[j + 1][1], sm, 0] : new Array(12).fill(0);
+      const drive = level * Math.min(1, B.gain); if (on && drive > rip) { rip = drive; ripPitch = Math.max(30, Math.min(170, C.pitch)); }
+    });
+    // Loud bands raise Faraday ripples: from whichever is shaking hardest.
+    S.levels.speaker = rip; if (rip > .08) K.pitch += (ripPitch - K.pitch) * (1 - Math.exp(-dt * 14));
+    K.ripple += (Math.max(0, rip - .35) / .65 - K.ripple) * (1 - Math.exp(-dt * (rip > K.ripple ? 25 : 5)));
     K.rphase += dt * (2.5 + 5 * ((K.pitch * .37) % 1)); K.psi += dt * .04;
-    // Pick the drum shape for the note: crossfade the two nearest on a log scale.
-    const r = Math.log(Math.max(1, K.pitch / P.low)), M = P.modes; let j = 0;
-    while (j < M.length - 2 && Math.log(M[j + 1][2]) < r) j++;
-    const f = Math.max(0, Math.min(1, (r - Math.log(M[j][2])) / (Math.log(M[j + 1][2]) - Math.log(M[j][2]))));
-    const sm = f * f * (3 - 2 * f), amp = set.speaker * P.depth;
-    // The speaker is under the lowest dish on the lamp; each one higher feels less of it.
-    for (const d of E.all) d.speaker = new Array(12).fill(0);
-    for (const [d, scale] of [...E.dishes].reverse().map((d, i) => [d, [1, .85, .7][i]]))
-      d.speaker = [-K.x * amp * scale, -K.rate * amp * scale, K.psi - d.angle, 0, M[j][0], M[j][1], 1 - sm, 0, M[j + 1][0], M[j + 1][1], sm, 0];
   };
 
   /* ----- the glass lid on each dish ----- */
@@ -273,11 +305,36 @@ LL.createShow = (E, set) => {
       const s = dt / n, gm = thinnest(), w = gm * gm;
       const Fh = hand ? G.hand * (g.h - hand.h) : 0, Th = hand ? [0, 1].map((j) => -G.handTilt * (hand.a[j] - g.a[j]) / G.kT) : [0, 0];
       g.h = Math.max(G.min, Math.min(G.max, g.h + (G.K * (1 - g.h) - F - Fh) * w / (G.c * slow) * s));
-      for (let j = 0; j < 2; j++) g.a[j] = Math.max(-1.5, Math.min(1.5, g.a[j] + (-G.Kt * g.a[j] - G.kT * (Tq[j] + Th[j])) * w / (G.ct * slow) * s));
+      // The tip rocks: a push from the film's spring and the torques, damped implicitly, so any damping stays stable.
+      const damp = G.ct * slow * G.film / w + G.air + (hand ? G.finger : 0); g.va = g.va || [0, 0];
+      for (let j = 0; j < 2; j++) {
+        g.va[j] = (g.va[j] + (-G.Kt * g.a[j] - G.kT * (Tq[j] + Th[j])) / G.inertia * s) / (1 + damp / G.inertia * s);
+        g.a[j] += g.va[j] * s; if (Math.abs(g.a[j]) > 1.5) { g.a[j] = Math.sign(g.a[j]) * 1.5; g.va[j] = 0; }
+      }
       out.F += (F + Fh) / n; out.T[0] += (Tq[0] + Th[0]) / n; out.T[1] += (Tq[1] + Th[1]) / n;
     }
     g.dh = (g.h - h0) / dt; g.da = [(g.a[0] - a0[0]) / dt, (g.a[1] - a0[1]) / dt];
     return out;
+  };
+
+  // The glass moving sideways and turning: dragged by fingertips at its rim, held centred by the dish it rests in,
+  // swaying as it rocks. Then what that does to the light (d.look) and to the liquid (a sideways pull, like tilt).
+  const slideStep = (d, grips, dt) => {
+    const G = LL.GLASS.slide, O = LL.GLASS.optics, g = d.glass; g.p = g.p || [0, 0]; g.v = g.v || [0, 0];
+    const c = Math.cos(d.angle), s = Math.sin(d.angle), aw = [c * g.a[0] - s * g.a[1], s * g.a[0] + c * g.a[1]];   // the tip, in the projection's frame
+    const F = [-G.k * (g.p[0] + G.roll * aw[0]), -G.k * (g.p[1] + G.roll * aw[1])]; let tq = 0, grip = 0;
+    for (const h of grips) {
+      const rx = h.x - g.p[0], ry = h.y - g.p[1], gv = [g.v[0] - d.omega * ry, g.v[1] + d.omega * rx];   // the glass's own motion under the finger
+      const f = [G.mu * h.k * (h.v[0] - gv[0]), G.mu * h.k * (h.v[1] - gv[1])];
+      F[0] += f[0]; F[1] += f[1]; tq += rx * f[1] - ry * f[0]; grip += G.mu * h.k;
+    }
+    const v0 = [...g.v], damp = G.c + grip;   // a finger pressing on it damps it too
+    for (let j = 0; j < 2; j++) { g.v[j] = (g.v[j] + F[j] * dt) / (1 + damp * dt); g.p[j] += g.v[j] * dt; }
+    const r = Math.hypot(g.p[0], g.p[1]); if (r > G.max) { g.p[0] *= G.max / r; g.p[1] *= G.max / r; const out = (g.v[0] * g.p[0] + g.v[1] * g.p[1]) / G.max; if (out > 0) { g.v[0] -= out * g.p[0] / G.max; g.v[1] -= out * g.p[1] / G.max; } }
+    d.omega += tq * G.twist / G.inertia * dt;   // a twist turns the dish; its turntable eases it back to speed
+    const acc = [(g.v[0] - v0[0]) / dt, (g.v[1] - v0[1]) / dt];
+    d.tilt[0] -= (c * acc[0] + s * acc[1]) * G.slosh; d.tilt[1] -= (-s * acc[0] + c * acc[1]) * G.slosh;   // into the dish's frame
+    d.look = [g.p[0] + aw[0] * O.lid, g.p[1] + aw[1] * O.lid, aw[0] * O.wedge, aw[1] * O.wedge];
   };
 
   /* ----- main update, once per frame, before the solver ----- */
@@ -300,16 +357,17 @@ LL.createShow = (E, set) => {
     const force = { top: { F: 0, T: [0, 0] }, middle: { F: 0, T: [0, 0] }, bottom: { F: 0, T: [0, 0] } };
     const press = (key, F, x, y) => { const f = force[key]; f.F += F; f.T[0] += F * (x - .5); f.T[1] += F * (y - .5); };
     speaker(dt, hearing, wall);
-    const K = S.spk, lid = set.speaker * K.x * LL.SPEAKER.lid;   // the lid rides the cone a little too
     const KEY = (d) => ['top', 'middle', 'bottom'][E.all.indexOf(d)];
-    if (lid > 0) [...E.dishes].reverse().forEach((d, i) => press(KEY(d), lid * [1, .7, .5][i], .5, .5));
+    for (const d of E.dishes) { const lid = set.speaker * d.woofer.x * S.band(E.all.indexOf(d)).gain * LL.SPEAKER.lid; if (lid > 0) press(KEY(d), lid, .5, .5); }   // the lid rides its cone a little too
     // Hands on the glass rims, as a performer squeezes. Each holds a point on a glass's edge (an angle on the projection,
     // so the dish turns under a still hand) and pushes it down (depth > 0) or lifts it (< 0). The glass tips, pivoting
     // near the far edge, so liquid is squeezed out from under the pressed side, and the dish tips with it (and whatever
     // rests on it), so its liquids run downhill. Two hands on opposite edges squeeze evenly.
     const ORDER = E.dishes, hold = ORDER.map(() => ({ n: 0, dh: 0, a: [0, 0] })), lean = E.all.map(() => [0, 0]);   // lean: by dish, top to bottom
-    const rim = (d, th, depth) => {
+    const grips = ORDER.map(() => []);   // where fingertips touch each rim, and how they move: they drag the glass with them
+    const rim = (d, th, depth, hv = [0, 0]) => {
       const i = ORDER.indexOf(d); if (i < 0) return; const D = depth * (1.2 + set.squeeze * 1.6), e = th - d.angle, H = hold[i];
+      const R = LL.GLASS.reach * d.scale, p = d.glass.p || [0, 0]; grips[i].push({ x: p[0] + Math.cos(th) * R, y: p[1] + Math.sin(th) * R, v: hv, k: Math.max(0, D) });
       H.n++; H.dh -= .45 * D; H.a[0] -= 1.13 * D * Math.cos(e); H.a[1] -= 1.13 * D * Math.sin(e);
       for (let j = 0; j <= i; j++) { const ej = th - ORDER[j].angle, L = lean[E.all.indexOf(ORDER[j])]; L[0] -= Math.cos(ej) * depth * .9; L[1] -= Math.sin(ej) * depth * .9; }
     };
@@ -321,10 +379,15 @@ LL.createShow = (E, set) => {
       // Holding presses; dragging toward the middle presses harder, dragging outward (there is less room that way) lifts.
       const drag = (u.r0 - r) / LL.GLASS.reach;
       u.edge = Math.atan2(y, x); u.depth = Math.max(-1, Math.min(1, .72 * u.press + drag * (drag > 0 ? 2.2 : 3.6)));
-      rim(u.dish, u.edge, u.depth);
+      // the fingertip's own motion, smoothed: it drags the rim along (twisting it, or sliding the glass)
+      const hv = u.wl ? [(x - u.wl[0]) / dt, (y - u.wl[1]) / dt] : [0, 0]; u.wl = [x, y];
+      u.hv = u.hv ? [u.hv[0] * .6 + hv[0] * .4, u.hv[1] * .6 + hv[1] * .4] : [0, 0];
+      rim(u.dish, u.edge, u.depth, u.hv);
     }
     S.rims = S.rims.filter((h) => {
       h.age += dt; h.th += h.roll * dt;
+      // A roll walks the press point around the rim, so the glass wobbles; the fingertip rocks rather than hauls, so it
+      // leaves the dish where it is. (Only your own drags along a rim twist it.)
       const env = ease(h.age / .2) * ease((h.life - h.age) / .4); rim(h.dish, h.th, h.peak * env);
       return h.age < h.life;
     });
@@ -344,6 +407,8 @@ LL.createShow = (E, set) => {
     top.tilt = [Math.sin(t * .37) * .5 * sway + lean[0][0], Math.cos(t * .29) * .5 * sway + lean[0][1]];
     mid.tilt = [Math.sin(t * .27 + 1) * .45 * sway + lean[1][0], Math.cos(t * .33 + 2) * .45 * sway + lean[1][1]];
     bot.tilt = [Math.cos(t * .23) * .4 * sway + lean[2][0], Math.sin(t * .31) * .4 * sway + lean[2][1]];
+    ORDER.forEach((d, i) => slideStep(d, grips[i], dt));
+    for (const d of E.all) if (!ORDER.includes(d)) d.look = [0, 0, 0, 0];
 
     if (set.auto && !(S.draining > 0)) perform(dt);
     bloom(dt);
@@ -381,7 +446,7 @@ LL.createShow = (E, set) => {
     };
   };
   S.optics = () => {
-    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, 0], zoom: set.zoom, pan: [0, 0], lens: 1, density: 1, dishes: E.all.map((d) => ({ lens: per(d, 'lens'), dye: per(d, 'dye') })), feedback: set.feedback * .93, gain: 1.5, lamp: r.lamp, tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32, curve: LL.GLASS.curve };
+    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, 0], zoom: set.zoom, pan: [0, 0], picSize: set.picSize, lens: 1, density: 1, dishes: E.all.map((d) => ({ lens: per(d, 'lens'), dye: per(d, 'dye') })), feedback: set.feedback * .93, gain: 1.5, lamp: r.lamp, tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32, curve: LL.GLASS.curve };
   };
   return S;
 };

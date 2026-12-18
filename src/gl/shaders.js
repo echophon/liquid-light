@@ -344,6 +344,7 @@ void main(){ float e=1.5/uN; float c=H(vUv),l=H(vUv-vec2(e,0)),r=H(vUv+vec2(e,0)
   S.composite = HEAD + CUBIC + `
 uniform sampler2D uS,uW,uO,uL,uB1,uCone,uBelow,uPrev;
 uniform vec2 uView,uPan; uniform float uLens,uDensity,uTime,uFeed,uGain; uniform vec3 uLamp[3]; uniform float uTablet; uniform vec4 uRip;
+uniform sampler2D uPic; uniform vec4 uPicS; uniform vec4 uLook;   // a picture on the lamp: half size xy, on
 // uA: angle, scale, out-of-focus mix, edge   uGap: gap, curvature, slope xy   uK: cone, dye, gather, refraction
 // uM: highlight, lit by the lamp, camera pass, wall style
 uniform vec4 uA,uGap,uK,uM; out vec4 o;
@@ -357,21 +358,29 @@ vec3 density(vec4 S,vec3 W,vec3 O,float H,float e,float gs){
 }
 // How much light still makes it into the lens after a surface of slope g bends it, and where it focuses.
 float gather(vec4 L,float k){ float s=dot(L.xy,L.xy)*k*k; return 1./(1.+s*2.2)*clamp(1.-L.z*k*.0042,.35,2.6); }
+// A picture on the lamp, under the dishes: what its paper and ink let through (baked in paper.js).
+vec3 sheet(vec2 q){
+  if(uPicS.z<.5) return vec3(1);
+  vec2 u=vec2(.5+q.x/(2.*uPicS.x),.5-q.y/(2.*uPicS.y));   // the image's top row at the top
+  float e=min(min(u.x,1.-u.x)*uPicS.x,min(u.y,1.-u.y)*uPicS.y);
+  return mix(vec3(1),pow(texture(uPic,clamp(u,0.,1.)).rgb,vec3(2.2)),smoothstep(0.,.0018,e));
+}
 vec3 lamp(vec2 q){
   float r=dot(q,q); vec3 bulb=uLamp[0]*(1.12-.9*r);
   float a=uTime*.07; vec2 d=vec2(cos(a),sin(a));
   float t=.5+.5*sin(dot(q,d)*4.+uTime*.13), s=.5+.5*sin(dot(q,d.yx*vec2(1,-1))*3.3-uTime*.09);
-  return mix(bulb,mix(mix(uLamp[0],uLamp[1],t),uLamp[2],s*.6)*1.1,uTablet);
+  return mix(bulb,mix(mix(uLamp[0],uLamp[1],t),uLamp[2],s*.6)*1.1,uTablet)*sheet(q);
 }
 vec3 under(vec2 q){ return texture(uBelow,(q-uPan)/uView+.5).rgb; }
 void main(){
-  vec2 q=(vUv-.5)*uView+uPan; mat2 fr=rot(uA.x); vec2 uv=rot(-uA.x)*q/uA.y+.5; float r=length(uv-.5);
+  vec2 q=(vUv-.5)*uView+uPan; mat2 fr=rot(uA.x); vec2 uv=rot(-uA.x)*(q-uLook.xy)/uA.y+.5; float r=length(uv-.5);   // uLook.xy: where the moving glass has carried the dish
   bool lit=uM.y>.5; float in1=1.-smoothstep(R-.0015,R+.0015,r);
   vec4 L=vec4(0); vec3 rp=vec3(0); if(in1>0.){ L=texture(uL,uv)*vec4(100,100,10000,1)*in1; rp=ripple(uv-.5)*in1; }
   vec2 bend=fr*(L.xy*uLens*uK.w+rp.xy*(lit?.004:.003));
-  float w=(r-R)/.011; float ring=exp(-w*w); vec2 rn=q/max(length(q),1e-4);
+  float w=(r-R)/.011; float ring=exp(-w*w); vec2 rn=(q-uLook.xy)/max(length(q-uLook.xy),1e-4);
   if(uM.w<.5) bend+=rn*ring*w*.05;                    // a dish's wall is a thin lens of its own
   bend+=fr*(uv-.5)*uGap.y*.0055*in1;                  // curved glass: the liquid thickens to the rim, a weak diverging lens
+  bend+=uLook.zw*in1;                                    // tipped glass: the liquid under it is a wedge, a prism
   vec3 c;
   if(lit) c=r<=R?lamp(q+bend):vec3(0);
   else c=vec3(under(q+bend*.93).r,under(q+bend).g,under(q+bend*1.09).b);

@@ -121,8 +121,23 @@ buttons in the tray, so the rows always show the dish your tools reach. `S.physi
 solver settings; dye strength and refraction scale that dish's factors in the light path. A save from before this
 gives its one value to every dish.
 
-The panel is one line per control. On screens 1000 px wide or more it is two columns and fits without scrolling;
-it always stops just above the tray, however tall the tray grows.
+The panel is a tall strip down the right, 300 px wide, one line per control. It stops just above the tray, however
+tall the tray grows, and fits without scrolling in windows 800 px tall or more.
+
+## A picture on the lamp
+
+Controls → Picture → Load picture… (or drop an image anywhere) lays a picture on the lamp, under the dishes: a sheet of paper lit from
+behind, as on a real light box. `paper.js` bakes it once into what the sheet lets through, and the lamp is multiplied
+by that, so every dish above bends and colours the view of it.
+
+- **Paper** passes a little over half the light, slightly warm (cellulose takes some blue), and backlit it shows its
+  formation: cloudy clumps of fibre a few millimetres across and single fibres as faint strands. Both are baked in
+  as noise and short curved strokes, at the scale of a sheet about 21 cm across.
+- **Ink** filters what the paper lets through, so the print's colours multiply the lamp light: white is glowing
+  paper, colours are saturated, and dye in the dish above darkens them further.
+- The sheet lies still while the turntables turn above it, a little out of the camera's focus. Picture size sets
+  its longer side, as a fraction of the upper dish; around it the bare lamp shows.
+- It is kept between visits as a JPEG of at most 1600 px, if local storage has room. Remove takes it off.
 
 ## The glass and the speaker
 
@@ -138,11 +153,33 @@ closest. The film resists as its thinnest point does, so a press lands fast and 
 you let go. The autopilot makes the same moves: presses, rolls, the odd lift, and now and then both hands at once.
 Constants: `LL.GLASS` in `src/show.js`.
 
-The music drives a speaker under the platter, not a beat clock. The bass (low-passed, its level from the last 5 ms)
-pushes the cone, and the cone shakes the glass in one of a drum's standing waves, `J_m(z·r/R)·cos(m(θ-ψ))`, with the
-rim still. The bass note picks the shape: low notes pump the middle, higher ones rock the dish or ring it. That shape
+The glass also moves as a body. Its tip has inertia, so a glass let go rocks back to level: a few swings, each about
+half the last. The film damps the rocking as `1/g²` at its thinnest point, so a hard press stays cushioned and a glass
+on a deeper film rocks freely. A fingertip on the rim damps it too. The damping is applied implicitly
+(`v ← (v + push·dt)/(1 + damping·dt)`), so it stays stable however thin the film gets. Friction at the fingertip,
+in proportion to how hard it presses, drags the rim along with the hand. A drag along the rim twists the dish, and
+its turntable eases it back to speed. A shove across the rim slides the glass, which a soft spring centres again in
+the dish below. A rocking curved glass rolls, so it also sways a little as it rocks. The liquid feels the slide's
+acceleration as a sideways pull, the same input as tilt, so a jolt sloshes it.
+
+All of this shows in the light. A tipped glass makes the liquid under it a wedge, a prism that shifts the view of
+everything beneath, so the picture and the lower dishes slide as you press. The slide and tip also move the dish's
+own picture: its liquid, rim and drops all move over what is underneath (`d.look`; `LL.GLASS.slide` and
+`LL.GLASS.optics`).
+
+The music drives a speaker under the platter, not a beat clock. Each dish hears its own band of it, set in the EQ at
+the top left: the music's live spectrum, with a bell for each dish on the lamp. Drag a dish's handle sideways for the
+band's frequency (25 Hz to 12 kHz) and up or down for its gain (0 to 200%); scroll over it to widen or narrow it
+(0.3 to 4 octaves); double-click to reset it. With the EQ focused, the arrow keys do the same (Shift with up and down
+sets the width), and T picks the dish. Picking a band picks its dish everywhere, as the tray and the Dish tabs do. The
+defaults: the upper dish takes the kick (70 Hz), the middle the low mids (400 Hz), the lower the snap up top (2.5 kHz).
+Each band is two band-passes in a row, and its level comes from the last 5 ms, against that band's own recent peak, so
+a quiet band still moves its dish. **Speaker** under Show is the master for all three.
+Each dish's level pushes its own cone, and the cone shakes the glass in one of a drum's standing waves,
+`J_m(z·r/R)·cos(m(θ-ψ))`, with the rim still. Where the band's strongest note sits in the band picks the shape: low in
+it pumps the middle, higher rocks the dish or rings it. That shape
 joins the gap, so each kick moves the whole dish at once (`s` gains `-ȧ·shape/g`). The shape is fixed to the speaker,
-so the turning dishes sweep across it. Loud bass also raises Faraday ripples, which bend the projected light. With no
+so the turning dishes sweep across it. The band shaking hardest also raises Faraday ripples, which bend the projected light. With no
 music the speaker is silent and the dishes are left alone. The shape is drawn once a frame into a 128² texture per dish
 (`cone.wgsl`), and everything else samples it. Constants: `LL.SPEAKER`.
 

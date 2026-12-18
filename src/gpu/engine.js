@@ -185,7 +185,7 @@ export async function createGPUEngine(canvas) {
     { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false }, { name: 'Lowest', nv: 128, nd: 512, px: 560, fine: false }];
   const info = adapter.info || {};
   const E = { device, TIERS, tier: 1, exposure: 1.2, vcycles: 2, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit oil') };
-  const G = ubuf(80), gu = new Float32Array(80);
+  const G = ubuf(96), gu = new Float32Array(96);
   let scene = [], layerB, layerM, glowA, glowAw, glowB, glowBw, frame = 0, lost = false;
   device.lost.then((i) => { lost = true; console.warn('WebGPU device lost:', i?.reason, i?.message); E.onLost?.(i); });
   device.addEventListener?.('uncapturederror', (ev) => { E.errors = (E.errors || 0) + 1; if (E.errors < 4) console.warn('WebGPU:', ev.error?.message); });
@@ -204,6 +204,13 @@ export async function createGPUEngine(canvas) {
   };
   // Three nested clock glasses, smallest on top. The middle one is partly out of focus, so it runs a step coarser.
   const grids = (i) => { const t = TIERS[i], m = TIERS[Math.min(TIERS.length - 1, i + 1)]; return [[t.nv, t.nd], [m.nv, m.nd], [t.nv, t.nd]]; };
+  // A picture on the lamp: a canvas from LL.paper, or null to take it away.
+  const picTex = (w, h) => { const t = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); return { t, view: t.createView(), w, h, id: nextId++ }; };
+  const noPic = picTex(1, 1); let pic = null;
+  E.setPicture = (cv) => {
+    if (pic) pic.t.destroy(); pic = null; if (!cv) return;
+    pic = picTex(cv.width, cv.height); device.queue.copyExternalImageToTexture({ source: cv }, { texture: pic.t }, [cv.width, cv.height]);
+  };
   E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
   E.start = (tier) => {
     E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
@@ -219,7 +226,7 @@ export async function createGPUEngine(canvas) {
   E.resize = size;
   E.view = (zoom) => { const a = canvas.width / canvas.height; return a >= 1 ? [1 / zoom, 1 / zoom / a] : [a / zoom, 1 / zoom]; };
   E.toDish = (dish, sx, sy, zoom, pan) => {
-    const v = E.view(zoom), x = (sx - .5) * v[0] + pan[0], y = (.5 - sy) * v[1] + pan[1], c = Math.cos(-dish.angle), s = Math.sin(-dish.angle), k = dish.scale;
+    const o = dish.look || [0, 0], v = E.view(zoom), x = (sx - .5) * v[0] + pan[0] - o[0], y = (.5 - sy) * v[1] + pan[1] - o[1], c = Math.cos(-dish.angle), s = Math.sin(-dish.angle), k = dish.scale;
     return [(x * c - y * s) / k + .5, (x * s + y * c) / k + .5];
   };
   E.step = (dt, time, k) => {
@@ -238,15 +245,18 @@ export async function createGPUEngine(canvas) {
     gu.set([view[0], view[1], v.pan[0], v.pan[1], v.lens, v.density, time, v.feedback, v.gain, 0, v.tablet, E.exposure * v.brightness], 0);
     gu.set([...v.lamp[0], 0, ...v.lamp[1], 0, ...v.lamp[2], 0], 12);
     gu.set([v.grain, v.bloom, w, h, ...(v.ripple || [0, 0, 0, 0])], 24);
+    // The sheet: its longer side is picSize across, in units of the upper dish (the lamp lies still under all three).
+    if (pic) { const a = pic.w / pic.h, s = .5 * (v.picSize ?? 1); gu.set([a >= 1 ? s : s * a, a >= 1 ? s / a : s, 1, 0], 92); }
     // Per dish: angle, scale, out-of-focus mix, edge   gap   cone, dye, gather, refraction   highlight, lamp-lit, camera, wall
-    const layer = (d, a, k, m) => [d.angle, d.scale, ...a, d.glass.h, d.curve ?? v.curve, d.glass.a[0], d.glass.a[1], d.speaker[0], ...k, ...m];
+    //   offset xy, prism xy (d.look: where the moving glass carries the dish, and how its tipped liquid bends the view)
+    const layer = (d, a, k, m) => [d.angle, d.scale, ...a, d.glass.h, d.curve ?? v.curve, d.glass.a[0], d.glass.a[1], d.speaker[0], ...k, ...m, ...(d.look || [0, 0, 0, 0])];
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
     // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.
     const own = (d) => (v.dishes || [])[E.all.indexOf(d)] || { lens: 1, dye: 1 };
     const K = (d, dye, g, r) => { const o = own(d); return [dye * o.dye, g * o.lens, r * o.lens]; };
-    gu.set(layer(T, [0, edge], K(T, 1, .0085, .0011), [.05 * own(T).lens, n === 1 ? 1 : 0, 1, 0]), 32);
-    gu.set(layer(M, [.25, .1], K(M, .75, .0072, .0011), [.025 * own(M).lens, 0, 0, 0]), 48);
-    gu.set(layer(B, [.55, .2], K(B, .62, .0062, .0012), [0, 1, 0, 1]), 64);
+    gu.set(layer(T, [0, edge], K(T, 1, .0085, .0011), [.05 * own(T).lens, n === 1 ? 1 : 0, 1, 0]), 32);   // 20 floats a layer
+    gu.set(layer(M, [.25, .1], K(M, .75, .0072, .0011), [.025 * own(M).lens, 0, 0, 0]), 52);
+    gu.set(layer(B, [.55, .2], K(B, .62, .0062, .0012), [0, 1, 0, 1]), 72);
     device.queue.writeBuffer(G.b, 0, gu);
 
     const e = device.createCommandEncoder();
@@ -255,7 +265,7 @@ export async function createGPUEngine(canvas) {
     for (const d of E.dishes) d.optics(pass);
     const [now, prev] = frame % 2 ? scene : [scene[1], scene[0]];
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
-    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out], wg(w), wg(h));
+    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out, pic || noPic], wg(w), wg(h));
     if (n === 3) { paint(B, 2, glowB, layerB); paint(M, 1, layerB, layerM); paint(T, 0, layerM, now); }
     else if (n === 2) { paint(B, 2, glowB, layerB); paint(T, 0, layerB, now); }
     else paint(T, 0, glowB, now);

@@ -1,12 +1,13 @@
 // Light path, walked back from the lens one dish at a time: the lower dish lit by the lamp, then the middle dish over
 // that picture, then the upper dish over that. Each pass bends its lookup into the picture of the layer below, so the
 // three dishes refract one another. One thread per screen pixel.
-struct Layer { a: vec4f, gap: vec4f, k: vec4f, m: vec4f }
+struct Layer { a: vec4f, gap: vec4f, k: vec4f, m: vec4f, o: vec4f }
 // a: angle, scale, out-of-focus mix, edge width      gap: glass gap, curvature, slope xy
 // k: cone amplitude, dye scale, light gather, refraction      m: highlight, lit by the lamp, camera pass, wall style
-struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, lamp1: vec4f, lamp2: vec4f, fin: vec4f, rip: vec4f, L: array<Layer, 3> }
+// o: where the moving glass has carried the dish's picture (xy), and the prism of its tipped liquid (zw)
+struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, lamp1: vec4f, lamp2: vec4f, fin: vec4f, rip: vec4f, L: array<Layer, 3>, pic: vec4f }
 // view: visible size xy, pan xy   opt: lens, dye, time, feedback   opt2: gain, 0, LED tablet, exposure
-// fin: grain, bloom, width, height   rip: Faraday ripple strength, wavenumber, phase
+// fin: grain, bloom, width, height   rip: Faraday ripple strength, wavenumber, phase   pic: picture half size xy, on
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var<uniform> P: vec4f;            // which layer
 @group(0) @binding(2) var samp: sampler;
@@ -20,6 +21,7 @@ struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, lamp1: vec4f, lam
 @group(0) @binding(10) var below: texture_2d<f32>;
 @group(0) @binding(11) var prev: texture_2d<f32>;
 @group(0) @binding(12) var outTex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(13) var tPic: texture_2d<f32>;
 
 fn rot(a: f32) -> mat2x2f { let c = cos(a); let s = sin(a); return mat2x2f(c, s, -s, c); }
 fn unpackL(v: vec4f) -> vec4f { return vec4f(v.xy * 100.0, v.z * 10000.0, v.w); }
@@ -33,11 +35,20 @@ fn density(pv: vec4f, W: vec3f, O0: vec3f, H: f32, e: f32, D: vec4f, gs: f32) ->
 }
 // Light still reaching the lens after a surface of slope L.xy bends it, and where curvature focuses it.
 fn gather(L: vec4f, k: f32) -> f32 { let s = dot(L.xy, L.xy) * k * k; return 1.0 / (1.0 + s * 2.2) * clamp(1.0 - L.z * k * 0.0042, 0.35, 2.6); }
+// A picture on the lamp, under the dishes: what its paper and ink let through (baked in paper.js). It lies still on
+// the lamp while the dishes turn above it, and the liquid bends the view of it like everything else beneath.
+fn sheet(q: vec2f) -> vec3f {
+  if (g.pic.z < 0.5) { return vec3f(1.0); }
+  let u = vec2f(0.5 + q.x / (2.0 * g.pic.x), 0.5 - q.y / (2.0 * g.pic.y));   // the image's top row at the top
+  let e = min(min(u.x, 1.0 - u.x) * g.pic.x, min(u.y, 1.0 - u.y) * g.pic.y);   // how far inside the sheet's edge
+  let t = textureSampleLevel(tPic, samp, clamp(u, vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+  return mix(vec3f(1.0), pow(t, vec3f(2.2)), smoothstep(0.0, 0.0018, e));
+}
 fn lamp(q: vec2f) -> vec3f {
   let t = g.opt.z; let r = dot(q, q); let bulb = g.lamp0.rgb * (1.12 - 0.9 * r);
   let a = t * 0.07; let d = vec2f(cos(a), sin(a));
   let tt = 0.5 + 0.5 * sin(dot(q, d) * 4.0 + t * 0.13); let ss = 0.5 + 0.5 * sin(dot(q, d.yx * vec2f(1.0, -1.0)) * 3.3 - t * 0.09);
-  return mix(bulb, mix(mix(g.lamp0.rgb, g.lamp1.rgb, tt), g.lamp2.rgb, ss * 0.6) * 1.1, g.opt2.z);
+  return mix(bulb, mix(mix(g.lamp0.rgb, g.lamp1.rgb, tt), g.lamp2.rgb, ss * 0.6) * 1.1, g.opt2.z) * sheet(q);
 }
 // Faraday ripples on the liquid while the bass is loud: three standing waves at 60 degrees, a shimmering lattice.
 // Returns the surface slope (xy) and its height (z), for bending and focusing the light.
@@ -62,18 +73,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let Y = g.L[u32(P.x)];
   let vUv = vec2f((f32(id.x) + 0.5) / f32(sz.x), 1.0 - (f32(id.y) + 0.5) / f32(sz.y));
   let q = (vUv - 0.5) * g.view.xy + g.view.zw;
-  let fr = rot(Y.a.x); let uv = rot(-Y.a.x) * q / Y.a.y + 0.5; let r = length(uv - 0.5);
+  let fr = rot(Y.a.x); let uv = rot(-Y.a.x) * (q - Y.o.xy) / Y.a.y + 0.5; let r = length(uv - 0.5);
   let lit = Y.m.y > 0.5;
   let in1 = 1.0 - smoothstep(R - 0.0015, R + 0.0015, r);
   var L = vec4f(0.0); var rp = vec3f(0.0);
   if (in1 > 0.0) { L = unpackL(textureSampleLevel(tL, samp, uv, 0.0)) * in1; rp = ripple(uv - 0.5) * in1; }
   var bend = fr * (L.xy * g.opt.x * Y.k.w + rp.xy * select(0.003, 0.004, lit));
   // A dish's wall is a thin lens of its own.
-  let w = (r - R) / 0.011; let ring = exp(-w * w); let rn = q / max(length(q), 1e-4);
+  let w = (r - R) / 0.011; let ring = exp(-w * w); let rn = (q - Y.o.xy) / max(length(q - Y.o.xy), 1e-4);
   if (Y.m.w < 0.5) { bend += rn * ring * w * 0.05; }
   // Liquid between curved glasses thickens toward the rim: a weak diverging lens, so a deeper glass shows the dishes
   // beneath it smaller and bent.
   bend += fr * (uv - 0.5) * Y.gap.y * 0.0055 * in1;
+  // Tipped, the glass makes the liquid under it a wedge: a prism that shifts the view of everything beneath.
+  bend += Y.o.zw * in1;
 
   var c: vec3f;
   if (lit) { c = select(vec3f(0.0), lamp(q + bend), r <= R); }
