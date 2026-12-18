@@ -1,0 +1,7 @@
+{
+  "name": "liquid-light",
+  "private": true,
+  "description": "Real-time liquid light show: WebGPU compute fluid simulation with a WebGL 2 fallback",
+  "type": "module",
+  "scripts": { "start": "node serve.mjs" }
+}
