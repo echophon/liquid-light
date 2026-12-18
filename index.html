@@ -26,14 +26,16 @@
 </header>
 
 <aside id="panel" class="ui" hidden aria-label="Controls">
-  <section><h2>Dyes</h2><div id="recipes" class="chips"></div></section>
-  <section><h2>Music</h2>
-    <div class="chips"><button id="song">Play a track</button><button id="mic" hidden>Use microphone</button><button id="mute" hidden>Stop</button></div>
-    <p id="track">A speaker under the dishes plays the bass of whatever you play. You can also drop an audio file anywhere.</p><input id="file" type="file" accept="audio/*" hidden>
+  <section><div class="head"><h2>Dyes</h2></div><div id="recipes" class="chips"></div></section>
+  <section><div class="head"><h2>Music</h2><div class="chips"><button id="song" title="A speaker under the dishes plays the bass of whatever you play. You can also drop an audio file anywhere.">Play a track</button><button id="mic" hidden>Microphone</button><button id="mute" hidden>Stop</button></div></div>
+    <p id="track" hidden></p><input id="file" type="file" accept="audio/*" hidden>
   </section>
   <div id="sliders"></div>
-  <section><h2>Detail</h2><select id="detail" aria-label="Detail"></select><p id="fps"></p></section>
-  <section class="keys"><h2>Keys</h2><p><kbd>1</kbd>–<kbd>7</kbd> tools, <kbd>T</kbd> switch dish (with more than one on the lamp), <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> freeze, <kbd>H</kbd> hide everything. Scroll to zoom.</p><button id="reset">Reset controls</button></section>
+  <section class="foot">
+    <div class="head"><h2><label for="detail">Detail</label></h2><select id="detail"></select><button id="reset">Reset controls</button></div>
+    <p id="fps"></p>
+    <details class="keys"><summary>Keys</summary><p><kbd>1</kbd>–<kbd>8</kbd> tools, <kbd>T</kbd> switch dish (with more than one on the lamp), <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> freeze, <kbd>H</kbd> hide everything. Scroll to zoom.</p></details>
+  </section>
 </aside>
 
 <footer class="ui">

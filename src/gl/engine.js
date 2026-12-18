@@ -135,7 +135,7 @@ LL.createEngine = (canvas) => {
       draw('project', vel.w, { uP: L[0].p.r.t, uVel: vel.r.t, uN: nv }); vel.swap();
 
       draw('transport', liquid.w, {
-        uS: liquid.r.tex[0], uW: liquid.r.tex[1], uO: liquid.r.tex[2], uVel: vel.r.t, uDiv: this.D.t, uDt: dt, uEvap: k.evap, uFade: this.fade || k.fade,
+        uS: liquid.r.tex[0], uW: liquid.r.tex[1], uO: liquid.r.tex[2], uVel: vel.r.t, uDiv: this.D.t, uDt: dt, uEvap: k.evap, uLinger: k.linger, uFade: this.fade || k.fade,
         uFine: k.fine ? 1 : 0, uBase: this.base, uPours: pours.length,
         uPourP: pours.flatMap((p) => [p.x0, p.y0, p.x, p.y]), uPourQ: pours.flatMap((p) => [p.r, p.type, p.amount, p.seed]), uPourC: pours.flatMap((p) => p.color),
         uBlooms: blooms.length, uBA: blooms.flatMap((b) => [b.x, b.y, b.R0, b.R1]), uBB: blooms.flatMap((b) => [b.Rm, b.core, b.ring, b.seed]),
@@ -216,7 +216,8 @@ LL.createEngine = (canvas) => {
     const v = E.view(zoom), x = (sx - .5) * v[0] + pan[0], y = (.5 - sy) * v[1] + pan[1], c = Math.cos(-dish.angle), s = Math.sin(-dish.angle), k = dish.scale;
     return [(x * c - y * s) / k + .5, (x * s + y * c) / k + .5];
   };
-  E.step = (dt, time, k) => { const c = { ...k, fine: TIERS[E.tier].fine }; for (const d of E.dishes) d.step(dt, time, c); };
+  // k: the physics, or a function giving each dish its own
+  E.step = (dt, time, k) => { for (const d of E.dishes) d.step(dt, time, { ...(typeof k === 'function' ? k(d) : k), fine: TIERS[E.tier].fine }); };
 
   E.render = (time, v) => {
     frame++; for (const d of E.dishes) d.optics();
@@ -227,9 +228,12 @@ LL.createEngine = (canvas) => {
     const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uBelow: under,
       uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m });
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
-    if (n > 1) paint(B, layerB, glow[1].r.t, [.55, .2], [.62, .0062, .0012], [0, 1, 0, 1]);
-    if (n > 2) paint(M, layerM, layerB.t, [.25, .1], [.75, .0072, .0011], [.025, 0, 0, 0]);
-    paint(T, scene.w, n === 3 ? layerM.t : n === 2 ? layerB.t : glow[1].r.t, [0, edge], [1, .0085, .0011], [.05, n === 1 ? 1 : 0, 1, 0]); scene.swap();
+    // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.
+    const own = (d) => (v.dishes || [])[E.all.indexOf(d)] || { lens: 1, dye: 1 };
+    const K = (d, dye, g, r) => { const o = own(d); return [dye * o.dye, g * o.lens, r * o.lens]; };
+    if (n > 1) paint(B, layerB, glow[1].r.t, [.55, .2], K(B, .62, .0062, .0012), [0, 1, 0, 1]);
+    if (n > 2) paint(M, layerM, layerB.t, [.25, .1], K(M, .75, .0072, .0011), [.025 * own(M).lens, 0, 0, 0]);
+    paint(T, scene.w, n === 3 ? layerM.t : n === 2 ? layerB.t : glow[1].r.t, [0, edge], K(T, 1, .0085, .0011), [.05 * own(T).lens, n === 1 ? 1 : 0, 1, 0]); scene.swap();
     const [a, b] = glow;
     draw('bright', a.w, { uT: scene.r.t, uPx: [1 / scene.r.w, 1 / scene.r.h] }); a.swap();
     draw('blur', a.w, { uT: a.r.t, uDir: [1.3 / a.r.w, 0] }); a.swap(); draw('blur', a.w, { uT: a.r.t, uDir: [0, 1.3 / a.r.h] }); a.swap();

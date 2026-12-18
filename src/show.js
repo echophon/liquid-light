@@ -34,9 +34,12 @@ LL.DROP = { core: 30, ring: 3, r0: .008, tau: [1.4, 3.6], bead: .0075 };
 LL.dropMass = (R, core, ring) => Math.PI * R * R * (core * .16 + ring * 1.16);
 
 LL.DEFAULTS = {
-  recipe: 'Primaries', layers: 1, auto: true, energy: .3, offset: 0, squeeze: .55, speaker: .6, spinTop: 0, spinMiddle: 0, spinBottom: 0, curveTop: .5, curveMiddle: .5, curveBottom: .5, heat: 0, tension: .5, thick: .3,
-  oilThick: .3, dye: 1.15, lens: .35, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto',
+  recipe: 'Primaries', layers: 1, auto: true, energy: .3, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto',
 };
+// What each dish has its own of: the key is the name and the dish, as in tensionTop or lensBottom.
+LL.SIDES = ['Top', 'Middle', 'Bottom'];
+LL.PER_DISH = { spin: 0, curve: .5, heat: 0, tension: .5, thick: .3, oilThick: .3, dye: 1.15, lens: .35 };
+for (const [k, v] of Object.entries(LL.PER_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = v;
 
 /* The clock glass is a rigid curved lid floating on a thin film. Its gap is g(q) = h + curve*|q|^2 + a.q (q from the centre).
    A squeeze film resists closing with a force that grows as the gap shrinks, so a press lands fast and then cushions,
@@ -64,6 +67,7 @@ LL.createShow = (E, set) => {
   const kit = (d) => recipe().dyes[Math.max(0, E.all.indexOf(d))];
   const CLEAR = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const SPIN = ['spinTop', 'spinMiddle', 'spinBottom'], CURVE = ['curveTop', 'curveMiddle', 'curveBottom'];
+  const per = (d, k) => set[k + LL.SIDES[E.all.indexOf(d)]] ?? LL.PER_DISH[k];   // one dish's own setting
 
   S.freshPlate = () => {
     const r = recipe();
@@ -82,22 +86,34 @@ LL.createShow = (E, set) => {
   const drop = (dish, x, y, ink, size = 1, delay = 0) => {
     if (!ink || Math.hypot(x - .5, y - .5) > .47) return;
     const K = LL.DROP, Rm = (.045 + .065 * Math.random()) * Math.sqrt(size), core = K.core * rnd(.8, 1.25), ring = K.ring * rnd(.7, 1.4);
-    S.blooms.push({ dish, x, y, ink, t: -delay, R: 0, Rm, r0: Math.min(K.r0, Rm * .4) * Math.sqrt(size), tau: rnd(...K.tau) * (.5 + .5 * Math.sqrt(size)), core, ring,
+    S.blooms.push({ dish, x, y, ink, t: -delay, R: 0, sent: 0, Rm, r0: Math.min(K.r0, Rm * .4) * Math.sqrt(size), tau: rnd(...K.tau) * (.5 + .5 * Math.sqrt(size)), core, ring,
       bead: Math.max(.004, K.bead * Math.sqrt(size)), seed: rnd(99), amp: rnd(.06, .22), size });
     dish.ink = (dish.ink || 0) + LL.dropMass(Rm, core, ring);
   };
-  // Each frame, every bloom's front moves out; the engine adds the dye between its last front and this one.
+  // Each frame, every bloom's front moves out; the engine adds the dye between the front it last painted and this one.
+  // It takes SLOTS blooms a dish per frame. One that waits keeps the front it last painted (sent), so it loses nothing:
+  // when its turn comes it paints all it grew meanwhile. Fresh landings go first, then whatever has most left to paint.
+  const SLOTS = 24;
   const bloom = (dt) => {
     for (const d of E.dishes) d.blooms = [];
-    S.blooms = S.blooms.filter((b) => {
-      const t0 = b.t; b.t += dt; if (b.t < 0) return true;
-      const done = b.t > b.tau * 5, R0 = t0 < 0 ? 0 : b.R;
-      b.R = done ? b.Rm * 1.35 : b.r0 + (b.Rm - b.r0) * (1 - Math.exp(-b.t / b.tau));
+    const live = [];
+    for (const b of S.blooms) {
+      b.t += dt; if (b.t < 0) continue;
+      b.done = b.t > b.tau * 5; b.R = b.done ? b.Rm * 1.35 : b.r0 + (b.Rm - b.r0) * (1 - Math.exp(-b.t / b.tau));
+      if (b.R > b.sent) live.push(b);
+    }
+    const owed = (b) => (b.sent === 0 ? 9 : 0) + (b.R - b.sent) / b.Rm;
+    live.sort((a, c) => owed(c) - owed(a));
+    const used = new Map();
+    for (const b of live) {
+      const k = used.get(b.dish) || 0; if (k >= SLOTS) continue; used.set(b.dish, k + 1);
+      const R0 = b.sent;
       // A drop's own volume nudges the liquid aside as it lands.
-      if (R0 === 0) b.dish.presses.push({ x: b.x, y: b.y, r: Math.max(.012, b.Rm * .4), rate: 1.4 * b.size });
+      if (R0 === 0 && b.dish.presses.length < 8) b.dish.presses.push({ x: b.x, y: b.y, r: Math.max(.012, b.Rm * .4), rate: 1.4 * b.size });
       b.dish.blooms.push({ x: b.x, y: b.y, R0, R1: b.R, Rm: b.Rm, core: b.core, ring: b.ring, seed: b.seed, ink: b.ink, amp: b.amp, bead: R0 === 0 ? b.bead : 0 });
-      return !done;
-    });
+      b.sent = b.R;
+    }
+    S.blooms = S.blooms.filter((b) => !(b.done && b.sent >= b.R));
   };
   S.drop = drop;
 
@@ -119,9 +135,16 @@ LL.createShow = (E, set) => {
     } else if (tool === 'alcohol') {
       p.type = 2; p.amount = .95; p.r *= .75; dish.pours.push(p);
       dish.sprays.push({ x: b[0], y: b[1], r: o.r * 1.8, n: 25 + rnd(35), kind: 0, rmin: .0009, rmax: .0025, fromOil: true, rate: .3 });   // oil shattered into beads that soon dissolve
+    } else if (tool === 'mist') {
+      // A spray bottle of clear water: a cloud of drops. On oil each sinks in as a clear bead, the finest as particles;
+      // on water each lands as a spot of clear water in the dye. Each puff adds a little volume.
+      p.type = 5; dish.pours.push(p); push(.6, o.r * .8);
+      dish.sprays.push({ x: b[0], y: b[1], r: o.r, n: 30 + rnd(40), kind: 1, rmin: .0007, rmax: .002, rate: .08 });
+      dish.ink = (dish.ink || 0) * .997;
     } else if (tool === 'water') { p.type = 3; p.amount = .6; p.color = [0, 0, 0]; dish.pours.push(p); push(2.4); dish.ink = (dish.ink || 0) * .985; }   // clear water thins the dye
     else if (tool === 'stir') dish.stirs.push({ x: b[0], y: b[1], vx: o.vx, vy: o.vy, r: o.r * 1.3, k: .5 });
   };
+  S.apply = apply;
 
   const hand = (dish, tool, o = {}) => {
     const a = rnd(6.283), d = Math.sqrt(Math.random()) * .36;
@@ -338,6 +361,7 @@ LL.createShow = (E, set) => {
       const vx = (to[0] - from[0]) / dt, vy = (to[1] - from[1]) / dt; u.vx = (u.vx || 0) * .6 + vx * .4; u.vy = (u.vy || 0) * .6 + vy * .4;
       if (u.tool === 'squeeze') { /* a hand on the rim: handled with the glass, above */ }
       else if (u.tool === 'alcohol') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 4; if (u.drip <= 0) { u.drip = .16; u.seed = rnd(99); apply(u.dish, 'alcohol', to, to, { r: r * rnd(.7, 1.15), seed: u.seed }); } }
+      else if (u.tool === 'mist') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 6; if (u.drip <= 0) { u.drip = .14; apply(u.dish, 'mist', to, to, { r: r * 1.5 + .03, seed: rnd(99) }); } }
       else if (u.tool === 'spatter') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 5; if (u.drip <= 0) { u.drip = .3; apply(u.dish, 'spatter', to, to, { r: r * .8, ink: u.ink, dir: Math.hypot(u.vx, u.vy) > .05 ? Math.atan2(u.vy, u.vx) : undefined }); } }
       // The dropper: a drop as you press, another every half second you hold, and one every so often as you drag.
       else if (u.tool === 'dye') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 9; if (u.drip <= 0) { u.drip = .5; drop(u.dish, to[0], to[1], u.ink, .35 + set.size * 1.3); } }
@@ -346,14 +370,18 @@ LL.createShow = (E, set) => {
   };
   S.letGo = (id) => S.user.delete(id);   // the glass lifts back by itself: that slow return is where the fingers grow
 
-  S.physics = () => ({
-    // Explicit tension is stable only up to a limit: past it, still edges grow a comb. 75% is the most both engines take
-    // at every detail level, so the slider stops adding there.
-    sigma: .00004 * Math.pow(22, Math.min(set.tension, .75)), visc: .00002 + .0005 * set.thick * set.thick, drag: .5 + 3.5 * set.thick, heat: .12 * set.heat * set.heat,
-    swirl: .5 * (1 - set.thick), marangoni: .0011, evap: .85, fade: set.auto ? .01 : .002, gravity: .35, oilVisc: 1 + 3 * set.oilThick, curve: LL.GLASS.curve,
-  });
+  // The liquids of one dish: each has its own heat, tension and thickness.
+  S.physics = (d = E.top) => {
+    const tension = per(d, 'tension'), thick = per(d, 'thick'), heat = per(d, 'heat');
+    return {
+      // Explicit tension is stable only up to a limit: past it, still edges grow a comb. 75% is the most both engines
+      // take at every detail level, so the slider stops adding there.
+      sigma: .00004 * Math.pow(22, Math.min(tension, .75)), visc: .00002 + .0005 * thick * thick, drag: .5 + 3.5 * thick, heat: .12 * heat * heat,
+      swirl: .5 * (1 - thick), marangoni: .0011, evap: .85, linger: .03 + .25 * heat, fade: set.auto ? .01 : .002, gravity: .35, oilVisc: 1 + 3 * per(d, 'oilThick'), curve: LL.GLASS.curve,
+    };
+  };
   S.optics = () => {
-    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, 0], zoom: set.zoom, pan: [0, 0], lens: set.lens, density: set.dye, feedback: set.feedback * .93, gain: 1.5, lamp: r.lamp, tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32, curve: LL.GLASS.curve };
+    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, 0], zoom: set.zoom, pan: [0, 0], lens: 1, density: 1, dishes: E.all.map((d) => ({ lens: per(d, 'lens'), dye: per(d, 'dye') })), feedback: set.feedback * .93, gain: 1.5, lamp: r.lamp, tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32, curve: LL.GLASS.curve };
   };
   return S;
 };

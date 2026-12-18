@@ -39,26 +39,41 @@ footer{position:fixed;inset:auto 0 0;display:flex;align-items:center;justify-con
 #platter{width:68px;height:68px;border-radius:50%;cursor:grab;touch-action:none;flex:none}
 #platter:active{cursor:grabbing}
 
-#panel{position:fixed;right:16px;top:74px;bottom:98px;width:min(320px,calc(100vw - 32px));overflow-y:auto;background:var(--bench);border:1px solid var(--line);border-radius:6px;padding:4px 18px 18px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* Compact: one line per control, label | slider | value, so the whole panel fits without scrolling. */
+#panel{position:fixed;right:16px;top:74px;max-height:calc(100vh - 74px - var(--foot, 98px) - 12px);width:min(340px,calc(100vw - 32px));overflow-y:auto;background:var(--bench);border:1px solid var(--line);border-radius:6px;padding:2px 14px 12px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #panel[hidden]{display:none}
-#panel h2{font-size:17px;line-height:1.2;margin:20px 0 10px}
-#panel p{margin:8px 0 0;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-#panel label{display:grid;grid-template-columns:1fr auto;gap:0 8px;font-size:15px;margin-top:6px}
-#panel output{color:var(--dim);font-variant-numeric:tabular-nums}
-#panel input[type=range]{grid-column:1/-1;width:100%;height:30px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
-input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--paper);border:0}
-input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--paper);border:0}
+#panel section{padding-top:12px;break-inside:avoid}
+#panel #track[hidden]{display:none}
+/* Wide screens: two balanced columns, so everything fits without scrolling. */
+@media(min-width:1000px){#panel{width:660px;columns:2;column-gap:26px}#panel section.own{break-before:column}}
+#panel .head{display:flex;align-items:center;gap:8px;margin-bottom:6px;min-height:28px}
+#panel h2{font-size:12px;line-height:1;margin:0;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);flex:none}
+#panel h2 label{display:inline;margin:0;font-size:inherit}
+#panel .head .chips{margin-left:auto}
+#panel p{margin:6px 0 0;font-size:12.5px;line-height:1.35;color:var(--dim);overflow-wrap:anywhere}
+#panel button,#panel select{min-height:28px;font-size:13px;padding:0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+#panel label{display:grid;grid-template-columns:8.4em 1fr 4.4em;align-items:center;gap:0 8px;font-size:13.5px;height:26px}
+#panel label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#panel output{color:var(--dim);font-variant-numeric:tabular-nums;text-align:right;font-size:12.5px;white-space:nowrap}
+#panel input[type=range]{width:100%;height:22px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer;min-width:0}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
+input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5.5px;border-radius:50%;background:var(--paper);border:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--paper);border:0}
+/* Which dish the Dish rows belong to: the same pick as the dish buttons in the tray. */
+.tabs{display:flex;gap:3px;margin-left:auto}
+.tabs[hidden],.tabs button[hidden]{display:none}
+.tabs button[aria-selected=true]{background:var(--paper);color:var(--bench);border-color:var(--paper)}
+#panel .foot select{flex:1;min-width:0;width:auto}
 select{width:100%;font-size:16px}
-kbd{font:600 13px/1 "Albert Sans",sans-serif;color:var(--paper);border:1px solid var(--line);border-radius:3px;padding:2px 6px}
-.keys button{margin-top:14px}
+kbd{font:600 12px/1 "Albert Sans",sans-serif;color:var(--paper);border:1px solid var(--line);border-radius:3px;padding:1px 5px}
+.keys{margin-top:6px}
+.keys summary{font-size:13px;color:var(--dim);cursor:pointer}
 
 @media(max-width:1080px){
   footer{flex-wrap:wrap;justify-content:center;padding:6px 10px;gap:2px 14px}
   #tools{order:3;width:100%;justify-content:safe center}
-  #panel{bottom:170px}
   #platter{width:60px;height:60px}
 }
 @media(max-width:680px){
@@ -68,7 +83,7 @@ kbd{font:600 13px/1 "Albert Sans",sans-serif;color:var(--paper);border:1px solid
   #dyes{width:100%}#dyes button{flex:1 0 36px;width:auto}
   #deck{width:100%;justify-content:space-between}#dish{display:flex}#dish button{min-height:44px}
   #tools{gap:0}#tools button{flex:1 0 auto;min-width:0;padding:0 2px;height:56px}
-  #panel{top:110px;bottom:212px;right:12px;width:calc(100vw - 24px)}
+  #panel{top:110px;max-height:calc(100vh - 110px - var(--foot, 212px) - 12px);right:12px;width:calc(100vw - 24px)}
 }
 
 

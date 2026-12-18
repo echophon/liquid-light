@@ -64,7 +64,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Film thickness answers only to alcohol and poured volume: the glass gap is handled analytically.
   let s = textureSampleLevel(ustar, samp, uv, 0.0).w - squeeze(q, U.g[3], U.g[4], U.g[5].x, U.spk[0], textureSampleLevel(coneT, samp, uv, 0.0).r);
   S.b = clamp(S.b * exp(-s * dt * 0.8), 0.12, 2.6); S.b += (1.0 - S.b) * (1.0 - exp(-dt * 0.55));
-  S.g *= exp(-dt * U.g[5].z);
+  // Alcohol on the surface spreads and is gone within a second or so. Most of it dissolves into the water underneath
+  // (very little into oil) and stays there, slack and local, for tens of seconds: S.a. Lamp heat drives it off sooner.
+  let gone = S.g * (1.0 - exp(-dt * U.g[5].z)); S.g -= gone;
+  S.a = min(1.5, S.a * exp(-dt * U.bn.y) + 2.6 * gone * (1.0 - 0.7 * pc));
   W = mix(U.g[6].rgb, W, exp(-dt * U.g[5].w));
 
   for (var k = 0; k < i32(U.g[7].y); k++) {
@@ -74,7 +77,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (ty == 0) { let m = amt * (1.0 - smoothstep(0.25, 1.15, edge)); W = mix(W, col, m); O = mix(O, col, m * 0.6); }
     else if (ty == 1) { let m = 1.0 - smoothstep(0.86, 1.0, edge); S.r = mix(S.r, 1.0, m); O = mix(O, col, m * amt); }
     else if (ty == 2) { let m = amt * (1.0 - smoothstep(0.2, 1.1, edge)); S.g = max(S.g, m * (0.75 + nz)); }
-    else if (ty == 3) { let m = 1.0 - smoothstep(0.86, 1.0, edge); S.r = mix(S.r, 0.0, m); W = mix(W, col, m * amt); }   // water pushes oil aside cleanly: half-mixed oil decomposes into grit
+    else if (ty == 3) { let m = 1.0 - smoothstep(0.86, 1.0, edge); S.r = mix(S.r, 0.0, m); W = mix(W, col, m * amt); S.a *= 1.0 - 0.6 * m; }   // water pushes oil aside cleanly: half-mixed oil decomposes into grit
+    else if (ty == 5) {   // mist: clear water drops, denser toward the middle. On oil each sinks in as a bead; on water it lands as
+      // a spot of clear water that the dye then closes over
+      let sc = 1.0 / max(r / 3.0, 48.0 / N); let D = droplet(uv * sc, sd, 0.45); let c2 = D.xy / sc;
+      if (D.w > 0.0 && length(c2 - P.a.zw) < r * (0.35 + 0.65 * hash1(c2 * 311.0 + sd))) {
+        if (textureSampleLevel(sIn, samp, c2, 0.0).r > 0.6) { S.r = min(S.r, 1.0 - D.w); W = mix(W, vec3f(0.0), D.w); }
+        else { W = mix(W, vec3f(0.0), 0.8 * D.w); S.a *= 1.0 - 0.3 * D.w; }
+      }
+    }
     else {   // the larger spatter drops: each decides once, oil in open water or a bubble deep inside oil
       // Drop cells at least 56 texels wide, so the smallest grid drop is ~9 texels: what the edge sharpener leaves alone.
       let sc = 1.0 / max(r / 2.2, 56.0 / U.g[0].y); let D = droplet(uv * sc, sd, 0.45); let c2 = D.xy / sc; let w = D.z / sc * 1.7;
@@ -89,10 +100,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   for (var k = 0; k < i32(U.bn.x); k++) {
     let B = U.blooms[k]; let c = B.a.xy; let z = uv - c; let r = length(z); let Rm = B.b.x;
     if (r > max(B.a.w, Rm) * 1.6 + 4.0 / N) { continue; }
-    if (B.d.x > 0.0) {   // landing on oil, the drop beads up: a round pool of dyed water, dark all through
-      let bead = max(B.d.x, 5.0 / N); var lo = textureSampleLevel(sIn, samp, c, 0.0).r;
-      for (var j = 0; j < 8; j++) { let t = f32(j) * 0.7854; lo = min(lo, textureSampleLevel(sIn, samp, c + bead * 1.4 * vec2f(cos(t), sin(t)), 0.0).r); }
-      if (lo > 0.75) { let m = 1.0 - smoothstep(0.86, 1.0, r / bead); S.r = mix(S.r, 0.0, m); W = mix(W, B.c.rgb * B.b.y, m); }
+    if (B.d.x > 0.0) {   // landing on oil, the drop sinks into it: a round pool of dyed water, dark all through
+      // Never smaller than the edge sharpener keeps (it melts anything curved tighter than ~5 texels), or a small drop
+      // and all its dye would melt away. Near an edge the pool simply joins the water beside it.
+      let bead = max(B.d.x, 8.0 / N);
+      if (textureSampleLevel(sIn, samp, c, 0.0).r > 0.5) { let m = 1.0 - smoothstep(0.86, 1.0, r / bead); S.r = mix(S.r, 0.0, m); W = mix(W, B.c.rgb * B.b.y, m); }
     }
     let rho0 = r / Rm; let re = r / lobes(B, z / max(r, 1e-6), rho0); let w = max(2.0 / N, 0.1 * Rm);
     let s1 = 1.0 - smoothstep(B.a.w - w, B.a.w, re); let s0 = select(0.0, 1.0 - smoothstep(B.a.z - w, B.a.z, re), B.a.z > 0.0);

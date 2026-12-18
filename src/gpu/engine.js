@@ -131,7 +131,7 @@ export async function createGPUEngine(canvas) {
       stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 224 + i * 8));
       presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 288 + i * 4));
       f.set(this.speaker, 352);
-      const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length;
+      const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length; f[365] = k.linger;
       bl.forEach((b, i) => f.set([b.x, b.y, b.R0, b.R1, b.Rm, b.core, b.ring, b.seed, ...b.ink, b.amp, b.bead, 0, 0, 0], 368 + i * 16));
       device.queue.writeBuffer(this.U.b, 0, f);
       const q = this.puni, sp = this.sprays.slice(0, 8); q.fill(0); q.set([dt, MAXP, sp.length, time], 0);
@@ -224,7 +224,8 @@ export async function createGPUEngine(canvas) {
   };
   E.step = (dt, time, k) => {
     if (lost) return;
-    const c = { ...k, fine: TIERS[E.tier].fine }, sp = E.dishes.map((d) => d.pack(dt, time, c));
+    // k: the physics, or a function giving each dish its own
+    const c = (d) => ({ ...(typeof k === 'function' ? k(d) : k), fine: TIERS[E.tier].fine }), sp = E.dishes.map((d) => d.pack(dt, time, c(d)));
     const e = device.createCommandEncoder(), pass = e.beginComputePass();
     E.dishes.forEach((d, i) => d.step(pass, sp[i])); pass.end(); device.queue.submit([e.finish()]);
   };
@@ -240,9 +241,12 @@ export async function createGPUEngine(canvas) {
     // Per dish: angle, scale, out-of-focus mix, edge   gap   cone, dye, gather, refraction   highlight, lamp-lit, camera, wall
     const layer = (d, a, k, m) => [d.angle, d.scale, ...a, d.glass.h, d.curve ?? v.curve, d.glass.a[0], d.glass.a[1], d.speaker[0], ...k, ...m];
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
-    gu.set(layer(T, [0, edge], [1, .0085, .0011], [.05, n === 1 ? 1 : 0, 1, 0]), 32);
-    gu.set(layer(M, [.25, .1], [.75, .0072, .0011], [.025, 0, 0, 0]), 48);
-    gu.set(layer(B, [.55, .2], [.62, .0062, .0012], [0, 1, 0, 1]), 64);
+    // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.
+    const own = (d) => (v.dishes || [])[E.all.indexOf(d)] || { lens: 1, dye: 1 };
+    const K = (d, dye, g, r) => { const o = own(d); return [dye * o.dye, g * o.lens, r * o.lens]; };
+    gu.set(layer(T, [0, edge], K(T, 1, .0085, .0011), [.05 * own(T).lens, n === 1 ? 1 : 0, 1, 0]), 32);
+    gu.set(layer(M, [.25, .1], K(M, .75, .0072, .0011), [.025 * own(M).lens, 0, 0, 0]), 48);
+    gu.set(layer(B, [.55, .2], K(B, .62, .0062, .0012), [0, 1, 0, 1]), 64);
     device.queue.writeBuffer(G.b, 0, gu);
 
     const e = device.createCommandEncoder();

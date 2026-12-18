@@ -60,9 +60,15 @@ saturated, and a thin wash is pale. Overlapping dyes add their absorbance, so bl
 - **A drop on water** sinks and spreads across the bottom as a dense disc: a dark core, a saturated ring and a denser
   lobed front. Each frame the engine adds only the dye the front passed over since the last frame (a "bloom" in
   `LL.DROP` and `transport`), so every bit of dye is added once and the flow can carry it off meanwhile. The dye never
-  crosses oil: a pixel gets nothing if oil lies between it and the drop's centre.
+  crosses oil: a pixel gets nothing if oil lies between it and the drop's centre. The engines take 24 blooms a dish
+  per frame; each bloom remembers the front it last painted, so one that has to wait (a held spatter throws thirty
+  drops a second) paints everything it grew meanwhile when its turn comes. Fresh landings go first. Before this, a
+  bloom that waited lost its middle and showed as a hollow ring.
 - **A drop on oil** beads up. On its first frame, if the oil around the drop's centre is unbroken, the drop carves a
-  round pool of dark, dyed water in the oil. It stays a bead until the oil lets it touch water.
+  round pool of dark, dyed water in the oil. It stays a bead until the oil lets it touch water. A drop that lands on
+  oil near an edge carves its pool all the same, and the pool joins the water beside it. A bead is never smaller than
+  8 texels across: the edge sharpener melts anything curved tighter than about 5, and a smaller bead would melt away
+  with all its dye.
 
 The oil and water are clear, so the oil shows only by its edges and where it pushes the dye aside. The autopilot works
 one patch of the dish at a time, a drop or a few, and keeps a rough tally of how much dye each dish holds so it doesn't
@@ -73,6 +79,32 @@ heat (0% heat now means none), and the dish only tilts when a hand presses its r
 spread and then barely diffuses; a stir or a squeeze is what sets the dye moving. The autopilot is slow too: a drop
 every few seconds, and the occasional stir or press on the rim.
 
+## Mist
+
+The Mist tool is a spray bottle of clear water. Each puff (about seven a second while held) throws a cloud of drops,
+denser toward the middle. A drop that lands on oil sinks in as a clear bead of water; the finest are particles
+(WebGPU only) and dissolve within seconds, the larger ones are grid beads that stay until the oil lets them touch
+water. A drop that lands on water is a spot of clear water in the dye, which the dye then closes over: plain on a dense
+dose, clearer on a wash. Fresh water also dilutes any dissolved alcohol it lands on.
+
+## Alcohol
+
+Isopropyl alcohol lowers surface tension, and the oil-water tension with it. A drop acts on two time scales, held in
+two channels of the phase texture:
+
+- **On the surface** (`g`), for a second or so: it spreads outward fast and carries the liquid with it (Marangoni).
+  That is the burst that opens a clear cell and frills the dye at its edge. It also shatters nearby oil into beads.
+- **Dissolved in the water** (`a`), for tens of seconds: most of the surface alcohol ends up here (little goes into
+  oil), spreads slowly and fades at `linger` (3% a second, faster with lamp heat). Clear water poured over it dilutes it.
+
+Where either is present the oil-water tension drops, by up to 90%: edges there go slack, and the next stir or squeeze
+pulls them into long ribbons and fine fingers instead of round lobes. Where the tension differs along an oil edge, the
+edge is pulled along itself toward the side with more tension, so oil peels away from alcohol. Only the part of that
+force along the edge is applied: in a Hele-Shaw cell a plain push would be cancelled by the pressure.
+
+Alcohol does not make anything thinner. Alcohol and water together are more viscous than either alone (about 2.5 times
+water at 40-50% alcohol), and alcohol barely mixes into mineral oil, so viscosity is left as it is.
+
 **Surface tension and the comb.** Tension is a force on the velocity grid, applied explicitly. Measured with the
 nearest neighbours it pushed the finest wiggle the grid can hold (one cell each way), so still edges slowly grew a
 comb. The curvature now comes from a 1-2-1 blurred phase, which removes that wiggle and keeps drops round. Above 75%
@@ -81,6 +113,16 @@ the next mode goes unstable as well, so the slider stops adding there.
 **Dishes on the lamp** (Controls → Dishes): one by default, the upper glass on its own, filling the view and lit by
 the lamp directly. Two puts it on the lower dish, three adds the middle one. Dishes set aside keep their liquid and are
 not simulated or drawn.
+
+**Each dish its own liquids** (Controls → Dish): turntable, glass curve, lamp heat, surface tension, thickness, oil
+thickness, dye strength and oil refraction belong to one dish, stored as the name plus the dish (`tensionTop`,
+`lensBottom`; `LL.PER_DISH` lists them with their defaults). The tabs pick the dish, and are the same pick as the dish
+buttons in the tray, so the rows always show the dish your tools reach. `S.physics(dish)` gives each dish its own
+solver settings; dye strength and refraction scale that dish's factors in the light path. A save from before this
+gives its one value to every dish.
+
+The panel is one line per control. On screens 1000 px wide or more it is two columns and fits without scrolling;
+it always stops just above the tray, however tall the tray grows.
 
 ## The glass and the speaker
 

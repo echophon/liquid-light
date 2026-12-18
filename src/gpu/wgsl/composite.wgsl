@@ -80,7 +80,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   else { c = vec3f(under(q + bend * 0.93).r, under(q + bend).g, under(q + bend * 1.09).b); }
   if (in1 > 0.0) {
     let S = mix(bspline(tPV, samp, uv), textureSampleLevel(tB1, samp, uv, 0.0), Y.a.z);   // out of focus below the camera's dish
-    let uv2 = uv + L.xy * g.opt.x * 0.00022 * (1.0 - Y.a.z);
+    let uv2 = uv + L.xy * g.opt.x * Y.k.w * 0.2 * (1.0 - Y.a.z);   // .2 x the refraction factor: .00022 at the default
     let cn = Y.k.x * textureSampleLevel(tC, samp, uv, 0.0).r;
     let D = density(S, textureSampleLevel(tW, samp, uv2, 0.0).rgb, textureSampleLevel(tO, samp, uv2, 0.0).rgb, L.w, Y.a.w, textureSampleLevel(tD, samp, uv2, 0.0), gapRatio(Y.gap, uv - 0.5, cn));
     let gg = select(gather(L, g.opt.x * Y.k.z), mix(1.0, gather(L, g.opt.x * Y.k.z), 0.8), lit);

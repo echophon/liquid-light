@@ -28,7 +28,7 @@ fn cell(c: vec4f, L: vec4f, Rr: vec4f, D: vec4f, Up: vec4f, ld: f32, rd: f32, lu
   let tang = xx + yy - (g.x * g.x * xx + 2.0 * g.x * g.y * xy + g.y * g.y * yy) / g2;
   ph += 0.09 * tang * smoothstep(0.18, 0.34, abs(tang) / sqrt(g2)) * smoothstep(0.12, 0.2, c.r * (1.0 - c.r));
   let lap = L + Rr + D + Up - 4.0 * c;
-  return vec4f(clamp(ph, 0.0, 1.0), max(0.0, c.g + 0.2 * lap.g), c.b + 0.12 * lap.b, 0.0);
+  return vec4f(clamp(ph, 0.0, 1.0), max(0.0, c.g + 0.2 * lap.g), c.b + 0.12 * lap.b, max(0.0, c.a + 0.05 * lap.a));   // a: dissolved alcohol, spreading slowly
 }
 fn uvOf(p: vec2i, n: i32) -> vec2f { return (vec2f(p) + 0.5) / f32(n); }
 fn fetch(p: vec2i, n: i32) -> vec4f { return textureLoad(sIn, clamp(p, vec2i(0), vec2i(n - 1)), 0); }
