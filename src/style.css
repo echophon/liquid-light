@@ -7,6 +7,10 @@ body{margin:0;background:#000;color:var(--paper);font:400 15px/1.45 "Albert Sans
 #ring{position:fixed;left:0;top:0;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference;opacity:0;transition:opacity .2s}
 #note{position:fixed;left:50%;top:76px;transform:translateX(-50%);margin:0;padding:8px 16px;background:var(--paper);color:var(--bench);border-radius:4px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
 #note.on{opacity:1}
+/* While recording: a red dot and the time, over the projection but not in the video (only the light is recorded). */
+#recdot{position:fixed;left:12px;top:10px;margin:0;font:600 12px/1 inherit;font-family:inherit;color:var(--paper);opacity:.75;pointer-events:none}
+#recdot::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;background:var(--hot);vertical-align:-1px}
+button#rec[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:var(--bench)}
 #note.stuck{top:40%;opacity:1;padding:20px 24px}
 
 button,select{font:600 15px/1 inherit;font-family:inherit;color:var(--paper);background:var(--bench);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 14px;cursor:pointer;white-space:nowrap}

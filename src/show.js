@@ -41,8 +41,9 @@ LL.SIDES = ['Top', 'Middle', 'Bottom'];
 LL.PER_DISH = { spin: 0, curve: .5, heat: 0, tension: .5, thick: .3, oilThick: .3, dye: 1.15, lens: .35 };
 for (const [k, v] of Object.entries(LL.PER_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = v;
 /* How the autopilot works each dish: its pace (0 leaves the dish alone), how much oil it keeps on the plate, and how
-   often it reaches for each tool, against its usual rate. The upper dish gets the most attention, as before. */
-LL.AUTO_DISH = { autoPace: .3, autoOil: .45, autoDye: 1, autoWater: 1, autoAlcohol: 1, autoStir: 1, autoSqueeze: 1 };
+   often it reaches for each tool, against its usual rate. The upper dish gets the most attention, as before. autoMusic:
+   how closely it follows its dish's band of the music (see LL.GROOVE). */
+LL.AUTO_DISH = { autoPace: .3, autoOil: .45, autoDye: 1, autoWater: 1, autoAlcohol: 1, autoStir: 1, autoSqueeze: 1, autoMusic: .7 };
 for (const [k, v] of Object.entries(LL.AUTO_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = k === 'autoPace' && s !== 'Top' ? .2 : v;
 /* What each dish hears of the speaker: a band of the music (its centre in Hz, its width in octaves) and how hard that
    band shakes it. Like an EQ: the upper dish takes the kick, the middle the low mids, the lower the snap up top. */
@@ -68,6 +69,12 @@ LL.GLASS = { K: 2.4, c: .2, Kt: 5, kT: 24, ct: .4, curve: 3, min: .22, max: 1.8,
    the bass note picks which: [m, zero of J_m, frequency over the lowest]. In a Hele-Shaw cell any change of gap pushes
    liquid out of where it closes and draws it into where it opens, so each kick moves the whole dish at once, in that
    shape. Loud bass also raises Faraday ripples, which bend the projected light. */
+/* How the autopilot follows the music, each dish by its own band. A hit: the band jumping above where it just was.
+   The pace (calm..busy, times the dish's Pace) follows how loud the band has been these last seconds (feel), against
+   its loudest this last minute (memory; hush: what counts as near silence), and how many hits a second it has (beats:
+   as many as count as full). Its moves wait for the next hit (up to wait seconds), strong hits press the rim, and a
+   surge (the band jumping up from a quieter stretch) sets off a burst, at most every rest seconds. */
+LL.GROOVE = { rise: .2, floor: .3, gap: .16, follow: .2, feel: 1.5, memory: 60, hush: .03, beats: 2, calm: .35, busy: 2, wait: .6, accent: .5, surge: .35, rest: 12 };
 LL.SPEAKER = {
   modes: [[0, 2.405, 1], [1, 3.832, 1.593], [2, 5.136, 2.136], [0, 5.520, 2.295], [3, 6.380, 2.653], [1, 7.016, 2.917]],
   low: 40, depth: .34, lid: .3, response: 95, ripple: .32,
@@ -169,7 +176,7 @@ LL.createShow = (E, set) => {
     const a = rnd(6.283), d = Math.sqrt(Math.random()) * .36;
     S.hands.push({ dish, tool, age: 0, life: 1, x: .5 + Math.cos(a) * d, y: .5 + Math.sin(a) * d, dir: rnd(6.283), turn: rnd(-2, 2), speed: rnd(.03, .16), r: .03, seed: rnd(99), ...o });
   };
-  const every = (key, mean, fn, dt) => { S.clock[key] = (S.clock[key] ?? rnd(mean)) - dt; if (S.clock[key] <= 0) { S.clock[key] = mean * rnd(.5, 1.5); fn(); } };
+  const clock = (key, mean, fn, dt) => { S.clock[key] = (S.clock[key] ?? rnd(mean)) - dt; if (S.clock[key] <= 0) { S.clock[key] = mean * rnd(.5, 1.5); fn(); } };
 
   // One dish's autopilot setting (see LL.AUTO_DISH).
   const auto = (d, k) => set[k + LL.SIDES[E.all.indexOf(d)]] ?? LL.AUTO_DISH[k];
@@ -187,10 +194,15 @@ LL.createShow = (E, set) => {
     };
     // Each dish has its own clocks, run at its own pace: a dish at pace 0 is left alone, clocks and all.
     for (const d of E.dishes) {
-      const s = LL.SIDES[E.all.indexOf(d)], q = dt * 2.5 * auto(d, 'autoPace'), level = auto(d, 'autoOil');
+      const G = d.groove, m = G?.on ? auto(d, 'autoMusic') : 0, P = LL.GROOVE;
+      // With music, the band's loudness of the last few seconds sets the pace: calmer in a breakdown, busier when it's full.
+      const s = LL.SIDES[E.all.indexOf(d)], q = dt * 2.5 * auto(d, 'autoPace') * (1 + m * ((G?.pace ?? 1) - 1)), level = auto(d, 'autoOil');
       // A rough tally, which also forgets the dye that landed on oil, spread too thin to see, or faded.
       d.ink = (d.ink || 0) * Math.exp(-dt * .02);
+      if (G && !m) for (const c of G.cues.splice(0)) c.fn();   // the music stopped, or the dish stopped listening: do what was waiting
       if (q <= 0) continue;
+      // A move waits for the next hit in the dish's band (as often as it follows the music), but never for long.
+      const every = (key, mean, fn, rate) => clock(key, mean, () => { if (m && Math.random() < m) G.cues.push({ fn, by: S.time + P.wait }); else fn(); }, rate);
       const tool = (k) => q * auto(d, k);
       every('dye' + s, 4, () => { if (want(d) > .05) dropper(d); }, tool('autoDye'));
       every('fleck' + s, 16, () => { if (want(d) > .2) apply(d, 'spatter', [.5, .5], [.5 + rnd(-.25, .25), .5 + rnd(-.25, .25)], { r: rnd(.02, .05), ink: ink(d) }); }, tool('autoDye'));
@@ -202,10 +214,24 @@ LL.createShow = (E, set) => {
       // and once in a while both hands on opposite edges for an even squeeze.
       every('rim' + s, 5, () => {
         const th = rnd(6.283), life = rnd(.7, 2.6), roll = Math.random() < .45 ? rnd(-3, 3) : 0, peak = Math.random() < .18 ? -rnd(.3, .6) : rnd(.35, .9);
-        S.rims.push({ dish: d, th, roll, peak, age: 0, life });
-        if (peak > 0 && Math.random() < .2) S.rims.push({ dish: d, th: th + Math.PI, roll, peak, age: 0, life });
+        S.rims.push({ dish: d, th, roll, peak, age: 0, life, attack: m ? .08 : .2 });   // on the beat, the hand comes down quick
+        if (peak > 0 && Math.random() < .2) S.rims.push({ dish: d, th: th + Math.PI, roll, peak, age: 0, life, attack: m ? .08 : .2 });
       }, tool('autoSqueeze'));
       every('stir' + s, 6, () => hand(d, 'stir', { life: rnd(.8, 2), r: rnd(.03, .07), speed: rnd(.12, .4), turn: rnd(-4, 4) }), tool('autoStir'));
+      if (m) {
+        // A surge (the drop after a build): a few drops on the next hits, and both hands bearing down on the rim.
+        if (G.surge) {
+          for (let i = 0, n = 2 + (rnd(3) | 0); i < n; i++) G.cues.push({ fn: () => (want(d) > .05 ? dropper(d) : hand(d, 'stir', { life: rnd(.8, 1.6), r: rnd(.04, .07), speed: rnd(.2, .4), turn: rnd(-4, 4) })), by: S.time + P.wait * (2 + i) });
+          const th = rnd(6.283), peak = rnd(.6, .9) * Math.min(1, auto(d, 'autoSqueeze'));
+          if (peak > 0) for (const a of [th, th + Math.PI]) S.rims.push({ dish: d, th: a, roll: 0, peak, age: 0, life: rnd(1, 1.6), attack: .06 });
+        }
+        // On a hit, the oldest waiting move lands; any that have waited long enough land anyway. A strong hit may also
+        // be a quick press on the rim, on the beat.
+        if (G.hit && G.cues.length) G.cues.shift().fn();
+        for (const c of G.cues.filter((c) => S.time >= c.by)) { G.cues.splice(G.cues.indexOf(c), 1); c.fn(); }
+        if (G.hit > P.accent && Math.random() < m * auto(d, 'autoSqueeze') * .3 * Math.min(1, auto(d, 'autoPace') / .3))
+          S.rims.push({ dish: d, th: rnd(6.283), roll: 0, peak: rnd(.45, .8) * G.hit, age: 0, life: rnd(.25, .45), attack: .04, release: .2 });
+      }
       // Keep the oil level steady, as a careful operator would. The engine applies this to big pools only.
       d.bias = Math.max(-.02, Math.min(.02, (level - d.coverage) * .12));
     }
@@ -228,7 +254,16 @@ LL.createShow = (E, set) => {
     A.ctx.resume(); return A.ctx;
   };
   A.stop = () => { if (A.el) { A.el.pause(); URL.revokeObjectURL(A.el.src); A.el = null; } if (A.stream) { A.stream.getTracks().forEach((t) => t.stop()); A.stream = null; } if (A.src) { A.src.disconnect(); A.src = null; } try { A.an?.disconnect(); } catch {} A.name = ''; };
-  const wire = (src) => { A.src = src; src.connect(A.an); src.connect(A.lo); for (const b of A.bands) src.connect(b.f[0]); };
+  const wire = (src) => { A.src = src; src.connect(A.an); src.connect(A.lo); for (const b of A.bands) src.connect(b.f[0]); if (A.tapIn) src.connect(A.tapIn); };
+  // How long what the analyser hears is held back before the show acts on it: until it would come out of the speakers.
+  const lag = () => Math.max(0, (A.ctx?.outputLatency || A.ctx?.baseLatency || 0) - .03 + set.offset / 1000);
+  // For a recording: the music (or the microphone), held back as long as the show holds back what it hears, so the sound
+  // stays in step with the light that moves to it. It follows whatever plays while the tap is open.
+  A.tap = () => {
+    const c = ctx(); A.untap(); A.tapOut = c.createMediaStreamDestination(); A.tapIn = new DelayNode(c, { maxDelayTime: 1, delayTime: Math.min(1, lag()) });
+    A.tapIn.connect(A.tapOut); A.src?.connect(A.tapIn); return A.tapOut.stream;
+  };
+  A.untap = () => { if (!A.tapIn) return; try { A.src?.disconnect(A.tapIn); } catch {} A.tapIn.disconnect(); A.tapOut.stream.getTracks().forEach((t) => t.stop()); A.tapIn = A.tapOut = null; };
   A.file = async (f) => { const c = ctx(); A.stop(); const el = new Audio(URL.createObjectURL(f)); el.loop = true; A.el = el; wire(c.createMediaElementSource(el)); A.an.connect(c.destination); A.name = f.name; await el.play(); };
   A.mic = async () => { const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); const c = ctx(); A.stop(); A.stream = st; wire(c.createMediaStreamSource(st)); A.name = 'Microphone'; };
   // A band's edges, from its centre and width in octaves.
@@ -243,7 +278,7 @@ LL.createShow = (E, set) => {
       let n = Math.max(0, (v - A['min' + k]) / Math.max(.06, A['max' + k] - A['min' + k])); n *= n; L[k] += (n - L[k]) * (1 - Math.exp(-dt * (n > L[k] ? 30 : 9)));
     }
     const busy = E.dishes.filter((d) => auto(d, 'autoPace') > 0);   // the hi-hats flick at the dishes the autopilot is working
-    if (L.high > .8 && set.auto && busy.length) every('hat', 1.5, () => { const d = pick(busy); const al = auto(d, 'autoAlcohol'), dy = auto(d, 'autoDye'); if (al + dy <= 0) return; if (Math.random() < al / (al + dy)) hand(d, 'alcohol', { life: .04, r: rnd(.015, .035) }); else if ((d.ink || 0) < .7) apply(d, 'spatter', [.5, .5], [rnd(.3, .7), rnd(.3, .7)], { r: rnd(.015, .035), ink: LL.absorb(pick(kit(d))) }); }, dt);
+    if (L.high > .8 && set.auto && busy.length) clock('hat', 1.5, () => { const d = pick(busy); if (Math.random() > auto(d, 'autoMusic') / LL.AUTO_DISH.autoMusic) return; const al = auto(d, 'autoAlcohol'), dy = auto(d, 'autoDye'); if (al + dy <= 0) return; if (Math.random() < al / (al + dy)) hand(d, 'alcohol', { life: .04, r: rnd(.015, .035) }); else if ((d.ink || 0) < .7) apply(d, 'spatter', [.5, .5], [rnd(.3, .7), rnd(.3, .7)], { r: rnd(.015, .035), ink: LL.absorb(pick(kit(d))) }); }, dt);
     return true;
   };
 
@@ -256,7 +291,7 @@ LL.createShow = (E, set) => {
       const B = S.band(i), Q = Math.sqrt(Math.pow(2, B.w)) / (Math.pow(2, B.w) - 1) / 1.55;   // two in a row are narrower: widen each to keep the width
       if (b.at[0] !== B.f || b.at[1] !== Q) { for (const f of b.f) { f.frequency.setValueAtTime(B.f, A.ctx.currentTime); f.Q.setValueAtTime(Q, A.ctx.currentTime); } b.at = [B.f, Q]; }
       b.an.getFloatTimeDomainData(b.wave); let e = 0; for (const v of b.wave) e += v * v;
-      const amp = Math.sqrt(e / 256) * 1.41; b.max = Math.max(.012, amp, b.max * Math.exp(-dt * .08));
+      const amp = Math.sqrt(e / 256) * 1.41; b.amp = amp; b.max = Math.max(.012, amp, b.max * Math.exp(-dt * .08));
       let bi = 0, bv = -1e9; for (let k = Math.max(1, Math.floor(B.lo / hz)); k <= Math.min(A.spec.length - 2, Math.ceil(B.hi / hz)); k++) if (A.spec[k] > bv) { bv = A.spec[k]; bi = k; }
       const a = A.spec[bi - 1], c = A.spec[bi + 1], den = a - 2 * bv + c, off = den < 0 ? Math.max(-.5, Math.min(.5, .5 * (a - c) / den)) : 0;
       out.push(Math.max(0, amp / b.max - .12) / .88, bi ? (bi + off) * hz : B.f);
@@ -266,11 +301,31 @@ LL.createShow = (E, set) => {
   // Music reaches the analyser before it leaves the speakers: hold what it heard until it would be heard.
   const heardLog = [];
   const delayed = (t, v) => {
-    heardLog.push([t, ...v]); const lag = Math.max(0, (A.ctx?.outputLatency || A.ctx?.baseLatency || 0) - .03 + set.offset / 1000);
-    while (heardLog.length > 2 && heardLog[1][0] <= t - lag) heardLog.shift();
+    heardLog.push([t, ...v]); const held = lag();
+    while (heardLog.length > 2 && heardLog[1][0] <= t - held) heardLog.shift();
     return heardLog[0].slice(1);
   };
   S.spk = { ripple: 0, rphase: 0, psi: 0, pitch: 50 };
+  /* What the autopilot hears in a dish's band. level: as the speaker plays it (against the band's recent peak, and in
+     time with what you hear), null with no music; it finds the hits. amp: the band's loudness itself; against the loudest
+     it has been this last minute or so, it finds the quiet stretches (the level, always against its own peak, can't).
+     d.groove: hit (0, or how hard the band just jumped), pace (what it multiplies the dish's Pace by), surge. */
+  const groove = (d, level, amp, dt) => {
+    const G = d.groove = d.groove || { avg: 0, feel: 0, fast: 0, slow: 0, ref: 0, rate: 0, last: -9, surged: -99, hit: 0, pace: 1, surge: false, cues: [] }, P = LL.GROOVE;
+    G.hit = 0; G.surge = false; G.on = level !== null;
+    if (!G.on) { G.avg = G.feel = G.fast = G.slow = G.ref = G.rate = 0; G.pace = 1; G.heard = null; return; }
+    G.heard ??= S.time;   // music just started: that rise is not a surge
+    const k = (tau) => 1 - Math.exp(-dt / tau), rise = level - G.avg;
+    if (rise > P.rise && level > P.floor && S.time - G.last > P.gap) { G.hit = Math.min(1, rise / .6); G.last = S.time; }
+    G.avg += (level - G.avg) * k(P.follow);
+    G.rate = G.rate * Math.exp(-dt / 2) + (G.hit ? .5 : 0);   // hits a second, over the last couple of seconds
+    G.feel += (amp - G.feel) * k(P.feel); G.fast += (amp - G.fast) * k(.8); G.slow += (amp - G.slow) * k(8);
+    G.ref = Math.max(P.hush, G.feel, G.ref * Math.exp(-dt / P.memory));
+    // Busy when the band is near its loudest and full of hits; calm when it's gone quiet.
+    const full = ease((G.feel / G.ref - .15) / .6), drive = .5 * full + .5 * Math.min(1, G.rate / P.beats);
+    G.pace = P.calm + (P.busy - P.calm) * drive;
+    if ((G.fast - G.slow) / G.ref > P.surge && S.time - G.surged > P.rest && S.time - G.heard > 4) { G.surge = true; G.surged = S.time; }
+  };
   const speaker = (dt, hearing, wall) => {
     const K = S.spk, P = LL.SPEAKER, M = P.modes;
     const heardNow = hearing ? delayed(wall, hear(dt)) : null;
@@ -281,7 +336,7 @@ LL.createShow = (E, set) => {
       // (d.woofer: its motion. The engines' d.cone is the drum-shape texture this drives: a different thing.)
       const C = d.woofer = d.woofer || { x: 0, v: 0, rate: 0, pitch: 0 }, B = S.band(i), on = E.dishes.includes(d);
       const level = heardNow && on ? heardNow[2 * i] : 0, pitch = heardNow ? heardNow[2 * i + 1] : B.f;
-      S.levels.bands[i] = level;
+      S.levels.bands[i] = level; groove(d, on && heardNow ? level : null, A.bands?.[i]?.amp ?? 0, dt);
       const w = P.response, x0 = C.x, n = 8;
       for (let k = 0; k < n; k++) { const s = dt / n; C.v += (w * w * (level - C.x) - 1.7 * w * C.v) * s; C.x += C.v * s; }
       C.rate = (C.x - x0) / dt;
@@ -396,7 +451,7 @@ LL.createShow = (E, set) => {
       h.age += dt; h.th += h.roll * dt;
       // A roll walks the press point around the rim, so the glass wobbles; the fingertip rocks rather than hauls, so it
       // leaves the dish where it is. (Only your own drags along a rim twist it.)
-      const env = ease(h.age / .2) * ease((h.life - h.age) / .4); rim(h.dish, h.th, h.peak * env);
+      const env = ease(h.age / (h.attack ?? .2)) * ease((h.life - h.age) / (h.release ?? .4)); rim(h.dish, h.th, h.peak * env);
       return h.age < h.life;
     });
 

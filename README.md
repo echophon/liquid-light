@@ -10,6 +10,9 @@ http://localhost:5173/v1/ (a copy in `v1/`; it saves its settings separately).
 npm start          # then open http://localhost:5173
 ```
 
+A copy with its engine in three.js TSL instead of hand-written WGSL is at http://localhost:5173/tsl/ (`tsl/`, see
+`tsl/README.md`; run `npm install` once for three.js). It needs WebGPU.
+
 It runs on WebGPU compute shaders where the browser has them (Chrome, Edge, Safari 26+), and falls back to
 WebGL 2 elsewhere. Add `?gl` to the address to force the WebGL engine.
 
@@ -88,6 +91,19 @@ what it does to the dish picked in the tray (`LL.AUTO_DISH`). Each dish runs its
   below that it is, holds back water while it's under, and gently drains big pools when it's over.
 - **Dye, Water, Alcohol, Stir, Squeeze**: how often it reaches for each, against its usual rate (1×). Dye covers its
   drops and the spatter flicks; Squeeze is its hands on the rim. Never turns that tool off for the dish.
+- **Music**: how closely it follows its dish's band of the music (the same band the EQ gives that dish's speaker), 70%
+  by default. With music playing:
+  - **Pace follows the band.** The dish's Pace is multiplied by 0.35× to 2×, by how loud the band has been over the
+    last second or two against its loudest in the last minute, and by how many hits it has a second. A breakdown
+    calms the dish down; a full chorus keeps it busy.
+  - **Moves land on hits.** A hit is the band jumping above where it just was: the kick, for the upper dish by default.
+    That share of its moves waits for the next hit, 0.6 s at most, so drops, presses and stirs fall on the beat.
+  - **Strong hits** may be a quick press on the rim, as often as Squeeze allows.
+  - **A surge**, the band jumping up from a quieter stretch (the drop after a build), sets off a burst: a few drops on
+    the next hits and both hands bearing down on the rim. At most one every 12 s, and not when the music starts.
+  - At 0 the autopilot ignores the music, hi-hat flicks included; the speaker still shakes the dish.
+  Constants: `LL.GROOVE`. Measured on a test track (quiet, then 16 s of kick, bass and snare, then quiet): the upper
+  dish's moves went from about 1 a second to 2.6 a second and back, with about 80% of them on a kick.
 
 A save from before this gives its one Autopilot value to every dish, the lower two at two thirds of the top.
 
@@ -134,7 +150,7 @@ solver settings; dye strength and refraction scale that dish's factors in the li
 gives its one value to every dish.
 
 Everything you touch is in one column down the right, 292 px wide. The buttons are along its top. The tray sits just
-under them, in the upper right corner: the EQ, a row for music and the picture (Track…, Mic, Stop, Picture…, Remove), the tools, the
+under them, in the upper right corner: the EQ, a row for music, the picture and recording (Track…, Mic, Stop, Picture…, Remove, Record), the tools, the
 dyes, then the dish picker (Upper / Middle / Lower, which the Dish and Autopilot controls follow) and its turntable. Controls opens
 just below the tray: the dye kit, then Show, Dish, Autopilot and Light under tabs, one at a time, then Detail. It all fits without
 scrolling in windows 800 px tall or more (in shorter ones the panel scrolls, or close Keys). On a phone the buttons go along the top and the tray along the bottom, with
@@ -145,6 +161,19 @@ the dish and the autopilot say nothing when you change them.
 **P** saves a print: the projection as it is now, as a PNG at the canvas's full size, without the controls. It is
 taken in the same task as the frame is drawn, since once a frame has been shown the canvas is cleared (WebGL keeps no
 copy, and a WebGPU canvas's texture is gone).
+
+**R** (or **Record** in the tray) records a video; press it again to stop, and it saves as an MP4. It records the
+light and the music (or the microphone), not the controls. While it records, the button shows the time, and a red dot with
+the time sits in the top left corner (it isn't in the video either).
+- **The picture.** Each frame is copied, in the same task as it is drawn, into a canvas of its own at the projection's
+  size when recording began (rounded to even, as video needs), and sent as one video frame. The projection's own canvas
+  changes size when automatic detail steps down; the video keeps its size and scales the light to fit.
+- **The sound.** It's held back as long as the show holds back what the analyser hears (output latency plus Speaker
+  delay), so the sound stays in step with the light that moves to it. Measured: the clicks of a test track and the
+  motion peaks they cause land within a frame of each other in the file.
+- **The file.** H.264 High with AAC, at about 0.15 bits per pixel per frame (8 to 40 Mbit/s, about 16 for 1280×720).
+  That's roughly 120 MB a minute at 720p, kept in memory until it is saved. Browsers whose recorder can't make MP4
+  save WebM instead and say so.
 
 ## A picture on the lamp
 

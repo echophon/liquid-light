@@ -1,0 +1,103 @@
+/* The room is always dark: one palette in every theme. Paper labels on a black bench. */
+:root{color-scheme:dark;--bench:#12100f;--line:#3a3431;--paper:#f3ecdf;--dim:#b9aea0;--hot:#ff5a3c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#000;color:var(--paper);font:400 15px/1.45 "Albert Sans",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+#ring{position:fixed;left:0;top:0;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference;opacity:0;transition:opacity .2s}
+#note{position:fixed;left:50%;top:76px;transform:translateX(-50%);margin:0;padding:8px 16px;background:var(--paper);color:var(--bench);border-radius:4px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
+#note.on{opacity:1}
+#note.stuck{top:40%;opacity:1;padding:20px 24px}
+
+button,select{font:600 15px/1 inherit;font-family:inherit;color:var(--paper);background:var(--bench);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 14px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--dim)}
+button[aria-pressed=true],button[aria-checked=true],button[aria-expanded=true]{background:var(--paper);color:var(--bench);border-color:var(--paper)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.ui{transition:opacity .45s,visibility .45s}
+body.away .ui{opacity:0;visibility:hidden}
+
+/* Everything you touch, in one column down the right: the buttons, the tray (the EQ, the tools, the dyes, the dish and
+   its turntable), then the controls when they are open, taking what height is left. */
+#side{position:fixed;top:10px;right:10px;bottom:10px;width:292px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#side>*{pointer-events:auto}
+header{flex:none;order:0}
+footer{order:1}   /* the tray sits in the upper right, under the buttons; the controls open just below it */
+#panel{order:2}
+nav{display:flex;gap:4px}
+nav button{flex:1 1 auto;min-height:30px;padding:0 4px;font-size:11px}
+footer{flex:none;display:flex;flex-direction:column;gap:5px;padding:7px;background:var(--bench);border:1px solid var(--line);border-radius:6px}
+/* The speaker's EQ: the music's spectrum, and a band for each dish on the lamp. */
+#eqc{display:block;width:100%;height:64px;cursor:grab;touch-action:none;border-radius:3px}
+#eqc:active{cursor:grabbing}
+#eqinfo{margin:2px 0 0;font-size:11.5px;line-height:1.3;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#eqinfo b{color:var(--paper);font-weight:600}
+#media{display:flex;gap:3px}
+#media button{flex:1 1 auto;min-height:26px;padding:0 6px;font-size:11.5px}
+#tools{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+#tools button{display:grid;justify-items:center;align-content:center;gap:2px;min-width:0;min-height:0;height:40px;padding:0 2px;font-size:11px;border-color:transparent}
+#tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#dyes{display:flex;justify-content:space-between}
+#dyes button{flex:1 1 0;min-height:0;height:44px;padding:0;background:none;border:0;display:grid;place-items:center}
+#dyes svg{width:22px;height:40px;overflow:visible;transition:transform .15s}
+#dyes button:hover svg{transform:translateY(-2px)}
+#dyes button[aria-checked=true] svg{transform:translateY(-4px)}
+#dyes button[aria-checked=true] .cap{fill:var(--paper)}
+#dyes.off{opacity:.35}
+#deck{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#deck:has(#dish[hidden]){justify-content:flex-end}
+#dish{display:flex;gap:3px}
+#dish[hidden],#dish button[hidden]{display:none}
+#dish button{min-height:28px;font-size:12px;padding:0 9px}
+#dish button span{display:none}
+#platter{width:46px;height:46px;border-radius:50%;cursor:grab;touch-action:none;flex:none}
+#platter:active{cursor:grabbing}
+
+/* A tall strip down the right: one line per control (label | slider | value), from under the header to above the tray. */
+#panel{flex:0 1 auto;min-height:0;overflow-y:auto;background:var(--bench);border:1px solid var(--line);border-radius:6px;padding:0 12px 8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#panel[hidden],#panel [hidden]{display:none}
+#panel section{padding-top:4px}
+#panel .head{display:flex;align-items:center;gap:6px;margin-bottom:0;min-height:24px}
+#panel h2{font-size:11px;line-height:1;margin:0;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);flex:none;min-width:44px}
+#panel h2 label{display:inline;margin:0;font-size:inherit;height:auto}
+#panel .head .chips,#panel .head .tabs{margin-left:auto}
+#panel .head select{flex:1;min-width:0;width:auto}
+#panel p{margin:4px 0 0;font-size:12px;line-height:1.35;color:var(--dim);overflow-wrap:anywhere}
+#panel button,#panel select{min-height:22px;font-size:12px;padding:0 7px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+#panel label{display:grid;grid-template-columns:7.6em 1fr 3.6em;align-items:center;gap:0 6px;font-size:12px;height:20px}
+#panel label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#panel output{color:var(--dim);font-variant-numeric:tabular-nums;text-align:right;font-size:12px;white-space:nowrap}
+#panel input[type=range]{width:100%;height:20px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer;min-width:0}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
+input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--paper) var(--v,50%),var(--line) 0)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;border-radius:50%;background:var(--paper);border:0}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--paper);border:0}
+/* Which dish the Dish rows belong to: the same pick as the dish buttons in the tray. */
+.tabs{display:flex;gap:3px}
+.tabs[hidden],.tabs button[hidden]{display:none}
+.tabs button[aria-selected=true]{background:var(--paper);color:var(--bench);border-color:var(--paper)}
+/* The Show / Dish / Light tabs span the panel; under them, the section's own name would only repeat the tab's. */
+.tabs.wide{flex:1}.tabs.wide button{flex:1}
+#panel h2.tabbed{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* The tabs name the sections; the dish the Dish rows belong to is picked in the tray (or with T). */
+#panel section[role=tabpanel]>.head{display:none}#panel section[role=tabpanel]{padding-top:2px}
+select{width:100%;font-size:16px}
+kbd{font:600 11px/1 "Albert Sans",sans-serif;color:var(--paper);border:1px solid var(--line);border-radius:3px;padding:1px 4px}
+.foot{display:flow-root}
+.foot #fps{float:left;max-width:75%;margin-top:3px}
+.keys{margin-top:3px;text-align:right}
+.keys[open]{clear:both;text-align:left}
+.keys summary{font-size:12px;color:var(--dim);cursor:pointer}
+
+@media(max-width:680px){
+  /* A phone: the buttons along the top, the tray along the bottom (the EQ on it while music plays), the controls between. */
+  #side{display:contents}
+  header{position:fixed;inset:0 0 auto;padding:10px 12px;pointer-events:none}header>*{pointer-events:auto}
+  nav{width:100%}nav button{min-height:44px;padding:0 7px;font-size:13px}
+  footer{position:fixed;inset:auto 0 0;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 14px;padding:6px 10px;border-width:1px 0 0;border-radius:0}
+  #eq{width:100%}#eq:not(.live){display:none}#media{width:100%}
+  #tools{display:flex;order:3;width:100%;gap:0}#tools button{flex:1 0 auto;height:56px;font-size:12px}#tools svg{width:22px;height:22px}
+  #dyes{width:100%}#dyes button{flex:1 0 36px;height:56px}#dyes svg{width:28px;height:50px}
+  #deck{width:100%}#dish button{min-height:44px}#dish button span{display:inline}#platter{width:60px;height:60px}
+  #panel{position:fixed;left:12px;right:12px;top:66px;max-height:calc(100vh - 66px - var(--foot, 212px) - 8px)}
+}

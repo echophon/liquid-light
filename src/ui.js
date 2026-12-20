@@ -66,7 +66,7 @@ LL.boot = (E) => {
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
     // What the autopilot does to the same dish: how busy it is, how much oil it keeps, and how often it uses each tool.
     ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['autoOil', 'Oil level', 0, .9, .01, pct], ['autoDye', 'Dye', 0, 2, .05, often],
-      ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often]], true],
+      ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often], ['autoMusic', 'Music', 0, 1, .01, (v) => v < .01 ? 'Ignores it' : pct(v)]], true],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Feedback', 0, 1, .01, pct],
       ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct], ['picSize', 'Picture size', .3, 1.6, .01, pct]]],
   ];
@@ -266,6 +266,7 @@ LL.boot = (E) => {
     else if (k === '[' || k === ']') { set.size = Math.max(.05, Math.min(1, set.size + (k === ']' ? .05 : -.05))); sync(); save(); }
     else if (k === 'a') act.auto(); else if (k === 'n') act.fresh(); else if (k === 'c') act.drain(); else if (k === 'f') act.full();
     else if (k === 'p') printing = true;   // taken right after the next frame is drawn
+    else if (k === 'r') record();
     else if (k === 'h') { hidden = !hidden; wake(); if (hidden) document.body.classList.add('away'); }
     else if (k === 'escape' && !$('panel').hidden) { act.more(); $('more').focus(); }
   });
@@ -295,15 +296,52 @@ LL.boot = (E) => {
   /* ---------- a print: the projection as it is now, saved as a PNG ---------- */
   // Taken in the same task as the frame is drawn: once it has been shown, the canvas is cleared (WebGL keeps no copy, and
   // a WebGPU canvas's texture is gone). Just the light: the controls are page elements over it, not in it.
-  const print = () => {
-    const d = new Date(), z = (n) => String(n).padStart(2, '0');
-    const name = `liquid-light-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
-    stage.toBlob((blob) => {
-      if (!blob) return note('That print could not be saved');
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    }, 'image/png');
+  const named = (ext) => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return `liquid-light-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${ext}`; };
+  const download = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
+  const print = () => stage.toBlob((blob) => blob ? download(blob, named('png')) : note('That print could not be saved'), 'image/png');
+
+  /* ---------- a recording: the projection and the music, saved as an MP4 ---------- */
+  // Each frame is copied, as it is drawn, into a canvas of its own at the size the projection had when recording began
+  // (even, as video needs): the projection's own canvas changes size with the detail, and a video can't. The copy is
+  // sent as one video frame, so the video has the show's frames, no more and no fewer. Where a browser can't make MP4
+  // it makes WebM instead.
+  const KINDS = ['video/mp4;codecs=avc1.640034,mp4a.40.2', 'video/mp4;codecs=avc1.640034,opus', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  let rec = null;
+  const syncRec = () => {
+    const on = !!rec, s = on ? Math.floor((performance.now() - rec.t0) / 1000) : 0, time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    $('rec').setAttribute('aria-pressed', on); $('rec').textContent = on ? `● ${time}` : 'Record'; $('rec').setAttribute('aria-label', on ? `Recording, ${time}: stop and save it` : 'Record a video');
+    $('recdot').hidden = !on; if (on) $('recdot').textContent = time;
   };
+  const record = () => {
+    if (rec) { rec.r.state !== 'inactive' && rec.r.stop(); return; }
+    const kind = window.MediaRecorder && KINDS.find((k) => MediaRecorder.isTypeSupported(k));
+    if (!kind) return note('This browser can’t record video');
+    const c = document.createElement('canvas'), x = c.getContext('2d', { alpha: false });
+    c.width = stage.width & ~1; c.height = stage.height & ~1; x.fillRect(0, 0, c.width, c.height);
+    const video = c.captureStream(0), tracks = [...video.getVideoTracks()];
+    try { tracks.push(...S.music.tap().getAudioTracks()); } catch (e) { console.warn('Recording without sound:', e); }
+    let r; try { r = new MediaRecorder(new MediaStream(tracks), { mimeType: kind, videoBitsPerSecond: Math.round(Math.min(40e6, Math.max(8e6, c.width * c.height * 60 * .15))), audioBitsPerSecond: 192e3 }); }
+    catch (e) { S.music.untap(); tracks.forEach((t) => t.stop()); return note('The recording could not start'); }
+    const chunks = [], mp4 = kind.startsWith('video/mp4');
+    r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    r.onerror = () => note('The recording stopped: ' + (r.error?.message || 'the browser gave up'));
+    r.onstop = () => {
+      S.music.untap(); tracks.forEach((t) => t.stop()); rec = null; syncRec();
+      if (chunks.length) download(new Blob(chunks, { type: mp4 ? 'video/mp4' : 'video/webm' }), named(mp4 ? 'mp4' : 'webm'));
+      else note('Nothing was recorded');
+    };
+    r.start(1000);   // in one-second pieces, so a long recording isn't one buffer that has to grow
+    rec = { r, c, x, track: video.getVideoTracks()[0], t0: performance.now(), shown: 0 }; syncRec();
+    if (!mp4) note('This browser records WebM, not MP4');
+  };
+  // Right after a frame is drawn, in the same task (see the print above): scaled to fit, should the window change shape.
+  const film = () => {
+    const { c, x } = rec, k = Math.min(c.width / stage.width, c.height / stage.height), w = stage.width * k, h = stage.height * k;
+    if (w < c.width - 1 || h < c.height - 1) x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(stage, (c.width - w) / 2, (c.height - h) / 2, w, h); rec.track.requestFrame?.();
+    if (performance.now() - rec.shown > 250) { rec.shown = performance.now(); syncRec(); }
+  };
+  $('rec').addEventListener('click', record);
 
   /* ---------- frame loop ---------- */
   let last = performance.now(), avg = 16.7, slowFor = 0, shown = 0, settle = 0, away = 0, failed = 0;
@@ -320,7 +358,7 @@ LL.boot = (E) => {
     if (grab) { const w = Math.max(-25, Math.min(25, grab.turned / dt)); grab.turned = 0; grab.d.handOmega = grab.d.handOmega * .5 + w * .5; }
     S.update(dt); E.step(dt, S.time, S.physics);
     if (E.dishes.length !== shownLayers) syncTray();
-    E.render(S.time, S.optics()); if (printing) { printing = false; print(); } drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
+    E.render(S.time, S.optics()); if (printing) { printing = false; print(); } if (rec) film(); drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
     // Gaps from a hidden tab don't count, but a GPU that has fallen to a few frames a second must: that is when
     // lowering the detail matters most. Slowness is timed in seconds, so it is caught as fast at 4 fps as at 50.
     if (!document.hidden && now - away > 1000) {
