@@ -101,6 +101,7 @@ LL.createEngine = (canvas) => {
       }
     }
     seed(o) {
+      this.plate = o;
       draw('seed', this.liquid.r, { uSeed: o.seed, uScale: o.scale, uOil: o.oil, uW: o.water.flat(), uO: o.oils.flat() });
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.vel.r.fb); gl.clear(gl.COLOR_BUFFER_BIT);
     }
@@ -129,7 +130,7 @@ LL.createEngine = (canvas) => {
         const l = L[i];
         if (i === L.length - 1) { gl.bindFramebuffer(gl.FRAMEBUFFER, l.p.r.fb); gl.clear(gl.COLOR_BUFFER_BIT); }
         else draw('prolong', l.p.r, { uP: L[i + 1].p.r.t });
-        const its = i === L.length - 1 ? 16 : i === 0 ? 10 : 8;
+        const its = i === L.length - 1 ? 16 : TIERS[E.tier].light ? (i === 0 ? 6 : 5) : i === 0 ? 10 : 8;
         for (let j = 0; j < its; j++) { draw('jacobi', l.p.w, { uP: l.p.r.t, uD: l.d.t, uN: l.n }); l.p.swap(); }
       }
       draw('project', vel.w, { uP: L[0].p.r.t, uVel: vel.r.t, uN: nv }); vel.swap();
@@ -179,7 +180,8 @@ LL.createEngine = (canvas) => {
   /* ---------- engine ---------- */
   const TIERS = [
     { name: 'Ultra', nv: 384, nd: 1536, px: 1600, fine: true }, { name: 'High', nv: 320, nd: 1280, px: 1300, fine: true },
-    { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false }, { name: 'Lowest', nv: 128, nd: 512, px: 560, fine: false }];
+    { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false, light: true }, { name: 'Very low', nv: 128, nd: 512, px: 560, fine: false, light: true },
+    { name: 'Lowest', nv: 96, nd: 384, px: 400, fine: false, light: true }];   // light: fewer passes for the pressure
   let label = 'WebGL 2'; { const x = gl.getExtension('WEBGL_debug_renderer_info'); if (x) label += ' · ' + (gl.getParameter(x.UNMASKED_RENDERER_WEBGL) || ''); }
   const E = { gl, TIERS, tier: 1, exposure: .5, full, kind: 'webgl', gpu: label };
   let scene, layerB, layerM, glow = [], frame = 0;
@@ -202,9 +204,13 @@ LL.createEngine = (canvas) => {
     return { t, w: src.width, h: src.height }; };
   const noPic = picTex(Object.assign(document.createElement('canvas'), { width: 1, height: 1 })); let pic = null;
   E.setPicture = (cv) => { if (pic) gl.deleteTexture(pic.t); pic = cv ? picTex(cv) : null; };
-  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
+  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => { if (E.all[k].awake) E.all[k].alloc(...g); }); size(); };
+  // A dish that has never been on the lamp keeps tiny textures (the full set is most of the memory). It gets its real
+  // size, and the plate it was last given, the first time it is called for.
+  const IDLE = [32, 64];
+  const wake = (d) => { if (d.awake) return; d.awake = true; d.alloc(...grids(E.tier)[E.all.indexOf(d)]); if (d.plate) d.seed(d.plate); };
   E.start = (tier) => {
-    E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
+    E.tier = tier; E.all = grids(tier).map(() => new Dish(...IDLE)); [E.top, E.middle, E.bottom] = E.all;
     E.all.forEach((d, k) => { d.phase = k * 20; }); E.setLayers(E.layers || 1); size();
   };
   // How many dishes are on the lamp: the upper one alone, the upper on the lower, or all three. The ones set aside
@@ -212,7 +218,7 @@ LL.createEngine = (canvas) => {
   E.setLayers = (n) => {
     E.layers = n = Math.max(1, Math.min(3, Math.round(n) || 1)); if (!E.all) return;
     E.dishes = [[E.top], [E.top, E.bottom], E.all][n - 1];
-    E.dishes.forEach((d, k) => { d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
+    E.dishes.forEach((d, k) => { wake(d); d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
   };
   E.resize = size;
 

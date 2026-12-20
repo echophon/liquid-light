@@ -5,7 +5,7 @@ html,body{height:100%}
 body{margin:0;background:#000;color:var(--paper);font:400 15px/1.45 "Albert Sans",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 #stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
 #ring{position:fixed;left:0;top:0;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference;opacity:0;transition:opacity .2s}
-#note{position:fixed;left:50%;top:76px;transform:translateX(-50%);margin:0;padding:8px 16px;background:var(--paper);color:var(--bench);border-radius:4px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
+#note{position:fixed;left:calc(50% - 156px);width:max-content;box-sizing:border-box;top:76px;transform:translateX(-50%);margin:0;padding:8px 16px;background:var(--paper);color:var(--bench);border-radius:4px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;max-width:min(560px,calc(100vw - 344px));text-align:center}
 #note.on{opacity:1}
 /* While recording: a red dot and the time, over the projection but not in the video (only the light is recorded). */
 #recdot{position:fixed;left:12px;top:10px;margin:0;font:600 12px/1 inherit;font-family:inherit;color:var(--paper);opacity:.75;pointer-events:none}
@@ -97,6 +97,7 @@ kbd{font:600 11px/1 "Albert Sans",sans-serif;color:var(--paper);border:1px solid
 .keys summary{font-size:12px;color:var(--dim);cursor:pointer}
 
 @media(max-width:680px){
+  #note{left:50%;max-width:calc(100vw - 32px)}
   /* A phone: the buttons along the top, the tray along the bottom (the EQ on it while music plays), the controls between. */
   #side{display:contents}
   header{position:fixed;inset:0 0 auto;padding:10px 12px;pointer-events:none}header>*{pointer-events:auto}

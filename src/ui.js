@@ -14,17 +14,20 @@ LL.boot = (E) => {
   if (Object.keys(saved).length && !saved.scene) Object.assign(set, { layers: 1, auto: false });
   const pose = { tool: 'dye', dye: 'blue', oil: 'clear', dish: 'top' };   // the bottle for water (dye), and the one for the oil
   const bottle = () => pose.tool === 'oil' ? 'oil' : 'dye';
-  let noteTimer, saveTimer;
-  const note = (t, stuck) => { const n = $('note'); n.textContent = t; n.classList.toggle('stuck', !!stuck); n.classList.add('on'); clearTimeout(noteTimer); if (!stuck) noteTimer = setTimeout(() => n.classList.remove('on'), 1800); };
+  let noteTimer, saveTimer, best = 0;   // best: the highest detail not yet found too slow
+  const note = (t, stuck, ms = 1800) => { const n = $('note'); n.textContent = t; n.classList.toggle('stuck', !!stuck); n.classList.add('on'); clearTimeout(noteTimer); if (!stuck) noteTimer = setTimeout(() => n.classList.remove('on'), ms); };
   const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} }, 300); };
 
   const stage = $('stage'); let S;
   const small = Math.min(screen.width, screen.height) < 600 || matchMedia('(pointer: coarse)').matches;
   const gpu = E.gpu || '';
+  // No graphics card in use: the processor draws every pixel, so start at the bottom and say why.
+  const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
   // Compute shaders make the top tier cheap enough to try first; automatic detail steps down if it can't hold 60.
   const fast = E.kind === 'webgpu' || /Apple M\d+ (Pro|Max|Ultra)|RTX|RX [6-9]\d{3}/.test(gpu);
-  const tierOf = () => { const i = E.TIERS.findIndex((t) => t.name === set.detail); return i >= 0 ? i : small ? 3 : fast ? 0 : 1; };
+  const tierOf = () => { const i = E.TIERS.findIndex((t) => t.name === set.detail); return i >= 0 ? i : software ? E.TIERS.length - 1 : small ? 3 : fast ? 0 : 1; };
   E.start(tierOf()); S = LL.createShow(E, set); S.freshPlate(0);   // open on a blank plate: clear water over the lamp
+  if (software) note('Your browser isn’t using the graphics card, so this will run slowly. Turn on hardware acceleration in its settings, then restart it.', false, 15000);
 
   /* ---------- tray ---------- */
   const TOOLS = [
@@ -108,7 +111,7 @@ LL.boot = (E) => {
   $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; kitLight(); sync(); save(); });   // the plate stays: the autopilot's next drop has the new colours
   // It lets go of the keyboard once picked: a focused list would take the number keys meant for the tools.
   $('layers').addEventListener('change', (e) => { set.layers = +e.target.value; e.target.blur(); save(); });
-  $('detail').addEventListener('change', (e) => { set.detail = e.target.value; E.setTier(tierOf()); save(); });
+  $('detail').addEventListener('change', (e) => { set.detail = e.target.value; best = 0; E.setTier(tierOf()); save(); });
   $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { recipe: set.recipe }); kitLight(); E.setTier(tierOf()); sync(); save(); });
   const act = {
     auto() { set.auto = !set.auto; sync(); save(); },
@@ -351,7 +354,7 @@ LL.boot = (E) => {
   $('rec').addEventListener('click', record);
 
   /* ---------- frame loop ---------- */
-  let last = performance.now(), avg = 16.7, slowFor = 0, shown = 0, settle = 0, away = 0, failed = 0;
+  let last = performance.now(), avg = 16.7, shown = 0, away = 0, failed = 0, quietUntil = performance.now() + 1000, slow = 0, good = 0, frames = [];
   addEventListener('visibilitychange', () => { away = performance.now(); });
   const tick = (now) => {
     requestAnimationFrame(tick);
@@ -360,22 +363,25 @@ LL.boot = (E) => {
       LL.lastError = err; if (++failed === 30) { console.error(err); note('Something went wrong in the solver: ' + (err.message || err), true); }
     }
   };
+  // Automatic detail. Judged on stretches of .6 s and at least four frames, never by a count of frames alone: that would
+  // take the slowest machines longest to help. The worst frame of a stretch is left out, so one hitch costs nothing.
+  // Far too slow drops several levels at once; if that went too far, it climbs back one at a time, never to a level that failed.
+  const pace = (raw) => {
+    frames.push(raw); const sum = frames.reduce((a, b) => a + b, 0); if (sum < 600 || frames.length < 4) return;
+    const ms = (sum - Math.max(...frames)) / (frames.length - 1), last = E.TIERS.length - 1; frames = [];
+    const go = (i) => { E.setTier(i); quietUntil = performance.now() + 400; slow = good = 0; };
+    slow = ms > 19.5 ? slow + 1 : 0; good = ms < 17.5 ? good + 1 : 0;
+    if ((ms > 40 || slow > 1) && E.tier < last) { best = E.tier + 1; go(Math.min(last, E.tier + (ms > 120 ? last : ms > 60 ? 3 : ms > 35 ? 2 : 1))); }
+    else if (good > 6 && E.tier > best && !software && !small) go(E.tier - 1);
+  };
   const frameWork = (now) => {
     const raw = now - last; last = now; const dt = Math.min(1 / 40, Math.max(1 / 240, raw / 1000));
     if (grab) { const w = Math.max(-25, Math.min(25, grab.turned / dt)); grab.turned = 0; grab.d.handOmega = grab.d.handOmega * .5 + w * .5; }
     S.update(dt); E.step(dt, S.time, S.physics);
     if (E.dishes.length !== shownLayers) syncTray();
     E.render(S.time, S.optics()); if (printing) { printing = false; print(); } if (rec) film(); drawPlatter(); if (!document.body.classList.contains('away')) drawEQ(dt);
-    // Gaps from a hidden tab don't count, but a GPU that has fallen to a few frames a second must: that is when
-    // lowering the detail matters most. Slowness is timed in seconds, so it is caught as fast at 4 fps as at 50.
-    if (!document.hidden && now - away > 1000) {
-      avg += (Math.min(raw, 250) - avg) * Math.min(1, raw / 330);
-      if (++settle > 30 && set.detail === 'auto') {
-        slowFor = avg > 19.5 ? slowFor + Math.min(raw, 250) / 1000 : 0;
-        if (slowFor > (avg > 40 ? .6 : 1.2) && E.tier < E.TIERS.length - 1) { E.setTier(E.tier + 1); slowFor = 0; settle = 0; avg = 16.7; }
-      }
-    }
-    if (now - shown > 500) { shown = now; if (!$('panel').hidden) { $('fps').textContent = `${Math.round(1000 / avg)} fps, ${E.TIERS[E.tier].name.toLowerCase()} detail`; } }
+    if (!document.hidden && now - away > 1000) { avg += (Math.min(raw, 1000) - avg) * Math.min(1, raw / 330); if (set.detail === 'auto' && now > quietUntil) pace(raw); } else frames = [];
+    if (now - shown > 500) { shown = now; if (!$('panel').hidden) { $('fps').textContent = `${Math.round(1000 / avg)} fps, ${E.TIERS[E.tier].name.toLowerCase()} detail${software ? ', no GPU' : ''}`; } }
   };
   requestAnimationFrame(tick);
   stage.addEventListener('webglcontextlost', (e) => { e.preventDefault(); note('The graphics card reset. Reload to relight the lamp.', true); });

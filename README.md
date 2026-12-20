@@ -26,6 +26,13 @@ WebGL 2 elsewhere. Add `?gl` to the address to force the WebGL engine.
 | `src/show.js` | Dyes, recipes, the glass, the speaker, autopilot, audio |
 | `src/ui.js` | Tray, controls, pointers, keyboard, frame loop |
 
+**Slow machines.** Detail has six levels, Ultra to Lowest (`TIERS` in each engine): the size of the dish and of the
+picture, and on the lower three fewer passes for the pressure. Automatic starts high and judges the frame time every
+0.6 s or so, leaving out the worst frame so one hitch costs nothing. Far too slow, it drops several levels at once; if
+that was too far it climbs back one at a time, never to a level that failed. A dish takes its memory only once it has
+been on the lamp: with one dish at Ultra that is 271 MB of textures, against 665 MB for three. If the browser isn't
+using the graphics card at all, the show says so, starts at Lowest and uses WebGL, which is the faster of the two there.
+
 ## How each dish is simulated, every frame (WebGPU)
 
 1. **Forces** (`forces.wgsl`): self-advection, viscosity, surface tension, lamp-heat convection, tilt, the

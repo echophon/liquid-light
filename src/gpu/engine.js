@@ -10,6 +10,8 @@ export async function createGPUEngine(canvas) {
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No WebGPU adapter.');
+  // A software adapter runs these kernels at a fifth of the speed of the WebGL engine drawn the same way.
+  if (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter || /swiftshader/i.test(adapter.info?.architecture || '')) throw new Error('Only a software WebGPU adapter.');
   // The oil fraction needs 32-bit floats: a half float rounds the sharpener's tiny moves away near pure oil but keeps them
   // near pure water, and that one-sided rounding steadily dissolves small drops.
   const f32 = adapter.features.has('float32-filterable');
@@ -112,6 +114,7 @@ export async function createGPUEngine(canvas) {
       groups.clear();
     }
     seed(o) {
+      this.plate = o;
       const u = ubuf(28), a = new Float32Array(28); a.set([o.seed, o.scale, o.oil, 0], 0); o.water.forEach((c, i) => a.set(c, 4 + i * 4)); o.oils.forEach((c, i) => a.set(c, 16 + i * 4));
       device.queue.writeBuffer(u.b, 0, a);
       const e = device.createCommandEncoder(), pass = e.beginComputePass();
@@ -147,7 +150,7 @@ export async function createGPUEngine(canvas) {
       run(pass, 'rhs', [this.U, this.ustar, l0.b], wg(nv), wg(nv));
       // Multigrid V-cycles, warm-started from the last step's pressure.
       const smooth = (l, n) => { for (let i = 0; i < n; i++) { run(pass, 'red', [l.p, l.b, l.c], wg(l.n), wg(l.n)); run(pass, 'black', [l.p, l.b, l.c], wg(l.n), wg(l.n)); } };
-      for (let v = 0; v < E.vcycles; v++) {
+      for (let v = 0; v < (TIERS[E.tier].light ? 1 : 2); v++) {
         for (let i = 0; i < L.length - 1; i++) { smooth(L[i], 2); run(pass, 'mg_restrict', [L[i].p, L[i].b, L[i].c, L[i + 1].p, L[i + 1].b, L[i + 1].c], wg(L[i + 1].n), wg(L[i + 1].n)); }
         const z = L[L.length - 1]; run(pass, 'mg_bottom', [z.p, z.b, z.c], 1);
         for (let i = L.length - 2; i >= 0; i--) { run(pass, 'mg_prolong', [L[i].p, L[i].c, L[i + 1].p], wg(L[i].n), wg(L[i].n)); smooth(L[i], 2); }
@@ -182,9 +185,10 @@ export async function createGPUEngine(canvas) {
   /* ---------- engine ---------- */
   const TIERS = [
     { name: 'Ultra', nv: 512, nd: 1536, px: 1600, fine: true }, { name: 'High', nv: 384, nd: 1280, px: 1300, fine: true },
-    { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false }, { name: 'Lowest', nv: 128, nd: 512, px: 560, fine: false }];
+    { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false, light: true }, { name: 'Very low', nv: 128, nd: 512, px: 560, fine: false, light: true },
+    { name: 'Lowest', nv: 96, nd: 384, px: 400, fine: false, light: true }];   // light: fewer passes for the pressure
   const info = adapter.info || {};
-  const E = { device, TIERS, tier: 1, exposure: .5, vcycles: 2, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit oil') };
+  const E = { device, TIERS, tier: 1, exposure: .5, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit oil') };
   const G = ubuf(96), gu = new Float32Array(96);
   let scene = [], layerB, layerM, glowA, glowAw, glowB, glowBw, frame = 0, lost = false;
   device.lost.then((i) => { lost = true; console.warn('WebGPU device lost:', i?.reason, i?.message); E.onLost?.(i); });
@@ -211,9 +215,13 @@ export async function createGPUEngine(canvas) {
     if (pic) pic.t.destroy(); pic = null; if (!cv) return;
     pic = picTex(cv.width, cv.height); device.queue.copyExternalImageToTexture({ source: cv }, { texture: pic.t }, [cv.width, cv.height]);
   };
-  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => E.all[k].alloc(...g)); size(); };
+  E.setTier = (i) => { i = Math.max(0, Math.min(TIERS.length - 1, i)); if (i === E.tier && E.top) return; E.tier = i; if (E.top) grids(i).forEach((g, k) => { if (E.all[k].awake) E.all[k].alloc(...g); }); size(); };
+  // A dish that has never been on the lamp keeps tiny textures (the full set is most of the memory). It gets its real
+  // size, and the plate it was last given, the first time it is called for.
+  const IDLE = [32, 64];
+  const wake = (d) => { if (d.awake) return; d.awake = true; d.alloc(...grids(E.tier)[E.all.indexOf(d)]); if (d.plate) d.seed(d.plate); };
   E.start = (tier) => {
-    E.tier = tier; E.all = grids(tier).map((g) => new Dish(...g)); [E.top, E.middle, E.bottom] = E.all;
+    E.tier = tier; E.all = grids(tier).map(() => new Dish(...IDLE)); [E.top, E.middle, E.bottom] = E.all;
     E.all.forEach((d, k) => { d.phase = k * 20; }); E.setLayers(E.layers || 1); size();
   };
   // How many dishes are on the lamp: the upper one alone, the upper on the lower, or all three. The ones set aside
@@ -221,7 +229,7 @@ export async function createGPUEngine(canvas) {
   E.setLayers = (n) => {
     E.layers = n = Math.max(1, Math.min(3, Math.round(n) || 1)); if (!E.all) return;
     E.dishes = [[E.top], [E.top, E.bottom], E.all][n - 1];
-    E.dishes.forEach((d, k) => { d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
+    E.dishes.forEach((d, k) => { wake(d); d.scale = [[1], [.9, 1], [.87, .935, 1]][n - 1][k]; });
   };
   E.resize = size;
   E.view = (zoom) => { const a = canvas.width / canvas.height; return a >= 1 ? [1 / zoom, 1 / zoom / a] : [a / zoom, 1 / zoom]; };
