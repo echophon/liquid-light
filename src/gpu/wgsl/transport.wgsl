@@ -1,5 +1,5 @@
 // Carry oil, alcohol, film thickness and both dye sets on the flow, then apply whatever is being poured.
-// A dye is its absorbance (rgb) and, in w, how much of it glows (+) or is pearl (-): see composite.wgsl.
+// A dye is its absorbance (rgb) and, in w, how much of it glows: see composite.wgsl.
 @group(0) @binding(0) var<uniform> U: Dish;
 @group(0) @binding(1) var vel: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -60,7 +60,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   W += lap * min(0.2, 2e-6 * dt * N * N / 4.0);
   if (on > 0.02) { O = mix(O, oo / on, 0.7 * (1.0 - pc)); }
   if (wn > 0.02) { W = mix(W, ww / wn, 0.7 * pc); }
-  W = clamp(W, vec4f(0.0, 0.0, 0.0, -64.0), vec4f(64.0)); O = clamp(O, vec4f(0.0, 0.0, 0.0, -14.0), vec4f(14.0));   // concentrated dye is near black
+  W = clamp(W, vec4f(0.0), vec4f(64.0)); O = clamp(O, vec4f(0.0), vec4f(14.0));   // concentrated dye is near black
 
   // Film thickness answers only to alcohol and poured volume: the glass gap is handled analytically.
   let s = textureSampleLevel(ustar, samp, uv, 0.0).w - squeeze(q, U.g[3], U.g[4], U.g[5].x, U.spk[0], textureSampleLevel(coneT, samp, uv, 0.0).r);
@@ -115,6 +115,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     for (var j = 1; j < 5; j++) { block = max(block, textureSampleLevel(sIn, samp, mix(c, uv, f32(j) * 0.2), 0.0).r); }
     W += ink * bloomDye(B, re / Rm, uv) * ds * (1.0 - smoothstep(0.45, 0.7, block));
   }
-  W = clamp(W, vec4f(0.0, 0.0, 0.0, -64.0), vec4f(64.0));
+  W = clamp(W, vec4f(0.0), vec4f(64.0));
   textureStore(sOut, id.xy, S); textureStore(wOut, id.xy, W); textureStore(oOut, id.xy, O);
 }

@@ -74,7 +74,7 @@ out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p;
 
   // Fill a dish: marbled dye in both liquids, oil blobs and a scatter of droplets.
   S.seed = HEAD + NOISE + `
-uniform float uSeed,uScale,uOil; uniform vec4 uW[3],uO[3];   // w: glow (+) or pearl (-)
+uniform float uSeed,uScale,uOil; uniform vec4 uW[3],uO[3];   // w: glow
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oW; layout(location=2) out vec4 oO;
 vec4 pick(vec4 c[3],float t){ t=clamp(t,0.,1.)*2.; return t<1.?mix(c[0],c[1],smoothstep(.25,.75,t)):mix(c[1],c[2],smoothstep(1.25,1.75,t)); }
 void main(){
@@ -102,7 +102,8 @@ void main(){ vec4 s=vec4(0); float e=1.3/uN;
 
   // Self-advection + every body force acting on the liquid.
   S.velocity = HEAD + NOISE + `
-uniform sampler2D uVel,uC; uniform float uN,uDt,uTime,uDrag,uVisc,uSigma,uHeat,uSpin,uSpinAcc,uSwirl,uOilVisc; uniform vec2 uTilt; uniform vec4 uGlass,uGlassA,uSpk[3]; uniform sampler2D uCone;
+#define DRIFT 120.
+uniform sampler2D uVel,uC; uniform float uN,uDt,uTime,uDrag,uVisc,uSigma,uHeat,uSpin,uSpinAcc,uSwirl,uOilVisc; uniform vec2 uTilt,uRun; uniform vec4 uGlass,uGlassA,uSpk[3]; uniform sampler2D uCone,uW;   // uRun: which way dye runs on a tipped dish
 uniform int uStirs; uniform vec4 uStir[8]; uniform vec2 uStirR[8]; out vec4 o;
 float psi(vec2 p){ return noise3(vec3(p*5.,uTime*.11))+.45*noise3(vec3(p*12.+9.,uTime*.17)); }
 // Oil-water tension left where alcohol is, as a fraction: dissolved alcohol counts a little more, being in the water itself.
@@ -144,6 +145,10 @@ void main(){
 
   vec2 q=vUv-.5;
   f+=(ph-.4)*(uTilt-q*uSpin*uSpin*.35);            // buoyancy on a tilted plate, centrifuge on a spinning one
+  if(dot(uRun,uRun)>1e-6){ float w=dot(texture(uW,vUv).rgb,vec3(1./3.)); f+=(1.-ph)*w/(w+.8)*uRun; }   // dye is heavier than water: it runs downhill
+  // Oil doesn't wet the glass: a thin gap squeezes it, and it slides to where there is more room (see forces.wgsl).
+  float gp=max(.08,uGlass.x+uGlass.z*dot(q,q)+dot(uGlassA.xy,q)+uSpk[0].x*texture(uCone,vUv).r), gr=(1.+uGlass.z*.12)/gp;
+  f+=ph*uSigma*slack(c)*DRIFT*(2.*uGlass.z*q+uGlassA.xy)/(1.+uGlass.z*.12)*min(gr*gr,12.)*(1.-smoothstep(.24,.4,length(q)));
   f+=-uSpinAcc*vec2(-q.y,q.x);                     // Euler force: liquid lags when the platter speeds up
   float h=.004, p0=psi(q);                         // lamp heat: slow convection cells
   f+=uHeat*vec2(psi(q+vec2(0,h))-p0,-(psi(q+vec2(h,0))-p0))/h*(1.-.45*ph);
@@ -153,7 +158,6 @@ void main(){
   f+=uSwirl*w0*uN*.5*vec2(gw.y,-gw.x)/(length(gw)+1e-4)*.05;
 
   u+=uDt*f;
-  float gp=max(.08,uGlass.x+uGlass.z*dot(q,q)+dot(uGlassA.xy,q)+uSpk[0].x*texture(uCone,vUv).r), gr=(1.+uGlass.z*.12)/gp;
   u*=exp(-uDt*uDrag*(1.+(uOilVisc-1.)*ph)*min(gr*gr,40.));   // glass on both sides drags the film, harder where the gap is thin
   for(int i=0;i<uStirs;i++){
     vec2 z=vUv-uStir[i].xy; float m=exp(-dot(z,z)/(uStirR[i].x*uStirR[i].x));
@@ -213,9 +217,9 @@ void main(){ if(solid(vUv)){ o=vec4(0); return; } ivec2 i=ivec2(gl_FragCoord.xy)
   // Carry everything on the flow, then apply whatever is being poured right now.
   S.transport = HEAD + NOISE + CUBIC + `
 uniform sampler2D uS,uW,uO,uVel,uDiv; uniform float uDt,uEvap,uLinger,uFade; uniform bool uFine; uniform vec3 uBase;
-uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec4 uPourC[12];   // a dye: absorbance, and in w how much glows (+) or is pearl (-)
+uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec4 uPourC[12];   // a dye: absorbance, and in w how much glows
 // Drops of dye spreading. A: centre xy, last front, this front   B: final radius, core and ring dye, seed
-// C: ink, lobes   D: bead radius on the first frame (else 0), glow or pearl
+// C: ink, lobes   D: bead radius on the first frame (else 0), glow
 uniform int uBlooms; uniform vec4 uBA[24],uBB[24],uBC[24],uBD[24];
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oW; layout(location=2) out vec4 oO;
 // The one-texel checkerboard, which interpolation never damps in still liquid. The stencil must be
@@ -240,7 +244,7 @@ void main(){
     { vec4 lap=vec4(0); for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; lap+=(texture(uW,q)-W)*clamp((1.-texture(uS,q).r)*(1.-p),0.,1.); }
       float N=float(textureSize(uS,0).x); W+=lap*min(.2,2e-6*uDt*N*N/4.); }
     if(on>.02) O=mix(O,o/on,.7*(1.-p)); if(wn>.02) W=mix(W,w/wn,.7*p); }
-  W=clamp(W,vec4(0,0,0,-64),vec4(64)); O=clamp(O,vec4(0,0,0,-14),vec4(14));
+  W=clamp(W,vec4(0),vec4(64)); O=clamp(O,vec4(0),vec4(14));
   float s=texture(uDiv,vUv).g;
   S.b=clamp(S.b*exp(-s*uDt*.8),.12,2.6); S.b+=(1.-S.b)*(1.-exp(-uDt*.55));
   // Alcohol on the surface spreads and is gone within a second or so. Most of it dissolves into the water underneath
@@ -290,7 +294,7 @@ void main(){
     D*=(1.-smoothstep(.97,1.03,rho))*(.85+.3*noise3(vec3(vUv/Rm*5.,B.w+7.)));
     W+=ink*D*ds*(1.-smoothstep(.45,.7,block));
   }
-  W=clamp(W,vec4(0,0,0,-64),vec4(64));
+  W=clamp(W,vec4(0),vec4(64));
   if(solid(vUv)) S=vec4(0,0,1,0);
   oS=S; oW=W; oO=O;
 }`;
@@ -342,25 +346,16 @@ void main(){ float e=1.5/uN; float c=H(vUv),l=H(vUv-vec2(e,0)),r=H(vUv+vec2(e,0)
   // One dish at a time, walked back from the lens (see composite.wgsl): the lower dish lit by the lamp, the middle one
   // over that picture, the upper one over that. Each bends its lookup into the picture of the layer below.
   S.composite = HEAD + CUBIC + `
-uniform sampler2D uS,uW,uO,uL,uB1,uCone,uBelow,uPrev,uVel; uniform float uBlack;   // uBlack: the blacklight; uRip.w: Newton's rings
+uniform sampler2D uS,uW,uO,uL,uB1,uCone,uBelow,uPrev; uniform float uBlack;   // uBlack: the blacklight; uRip.w: Newton's rings
 uniform vec2 uView,uPan; uniform float uLens,uDensity,uTime,uFeed,uGain; uniform vec3 uLamp[3]; uniform float uTablet; uniform vec4 uRip;
 uniform sampler2D uPic; uniform vec4 uPicS; uniform vec4 uLook;   // a picture on the lamp: half size xy, on
 // uA: angle, scale, out-of-focus mix, edge   uGap: gap, curvature, slope xy   uK: cone, dye, gather, refraction
 // uM: highlight, lit by the lamp, camera pass, wall style
 uniform vec4 uA,uGap,uK,uM; out vec4 o;
 float gapAt(vec4 g,vec2 q,float cn){ return max(.08,g.x+g.y*dot(q,q)+dot(g.zw,q)+cn); }
-// Newton's rings, fluorescent dye and pearl: see composite.wgsl.
+// Newton's rings and fluorescent dye: see composite.wgsl.
 vec3 newton(float gap){ return 1.+.5*uRip.w*(1.-smoothstep(.2,.75,gap))*cos(6.28319*(gap-.1)/(.075*vec3(1.2,1.,.84))); }
-vec3 glow(vec4 D){ return exp(-2.2*D.rgb/max(max(D.r,max(D.g,D.b)),1e-4))*(1.-exp(-.9*max(D.w,0.)))*(.1+1.5*uBlack); }
-float special(vec2 p,float ph){ return mix(texture(uW,p).a,texture(uO,p).a,ph); }
-vec3 pearl(vec2 p,float ph,float amt,mat2 fr){
-  vec2 e=vec2(2./float(textureSize(uW,0).x),0), h=vec2(1./float(textureSize(uVel,0).x),0);
-  vec2 s=vec2(special(p+e,ph)-special(p-e,ph),special(p+e.yx,ph)-special(p-e.yx,ph));
-  vec2 vx=(texture(uVel,p+h).xy-texture(uVel,p-h).xy)/(2.*h.x), vy=(texture(uVel,p+h.yx).xy-texture(uVel,p-h.yx).xy)/(2.*h.x), st=vec2(vx.x-vy.y,vy.x+vx.y);
-  vec2 n=fr*(s/(length(s)+.008+.012*amt))+.9*st/(length(st)+.6);
-  float sheen=clamp(.5+.5*dot(n,vec2(.55,.83)),0.,1.);
-  return mix(vec3(1),mix(vec3(.2,.2,.27),vec3(1.35,1.3,1.2),sheen*sheen*(3.-2.*sheen)),1.-exp(-2.5*amt));
-}
+vec3 glow(vec4 D){ return exp(-2.2*D.rgb/max(max(D.r,max(D.g,D.b)),1e-4))*(1.-exp(-.9*D.w))*(.1+1.5*uBlack); }
 vec3 ripple(vec2 q){ if(uRip.x<.001) return vec3(0); vec3 s=vec3(0); for(int i=0;i<3;i++){ float a=float(i)*2.0944+.3; vec2 d=vec2(cos(a),sin(a)); float p=uRip.y*dot(d,q); s+=vec3(-d*sin(p),cos(p)); } return s*cos(uRip.z)*uRip.x/3.; }
 mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
 vec4 density(vec4 S,vec4 W,vec4 O,float H,float e,float gs){
@@ -403,7 +398,6 @@ void main(){
     float g=gather(L,uLens*uK.z); if(lit) g=mix(1.,g,.8);
     vec3 t=exp(-D.rgb)*newton(gap)*g*(1.+(lit?.3:.25)*rp.z);
     vec3 n=normalize(vec3(-(fr*L.xy)*.05,1.)); float sp=pow(max(dot(n,normalize(vec3(.32,.5,1.))),0.),90.);
-    if(D.w<-.002) t*=pearl(uv2,smoothstep(.5-uA.w,.5+uA.w,S.r),-D.w,fr);
     c=mix(c,c*t+glow(D)+sp*uM.x*uLens*(1.-.9*uBlack),in1);
   }
   if(uM.w<.5){ c*=1.-.55*ring*(.5+.5*sin(w*5.)); c+=ring*.035*max(0.,dot(rn,vec2(.5,.8))); }

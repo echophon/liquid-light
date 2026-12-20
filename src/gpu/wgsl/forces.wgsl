@@ -7,9 +7,11 @@
 @group(0) @binding(4) var ustar: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var<storage, read_write> coef: array<f32>;
 @group(0) @binding(6) var coneT: texture_2d<f32>;
+@group(0) @binding(7) var wTex: texture_2d<f32>;
 
 fn Cl(i: vec2i) -> vec4f { let n = i32(U.g[0].x); return textureLoad(cTex, clamp(i, vec2i(0), vec2i(n - 1)), 0); }
 fn Vl(i: vec2i) -> vec2f { let n = i32(U.g[0].x); return textureLoad(vel, clamp(i, vec2i(0), vec2i(n - 1)), 0).xy; }
+const DRIFT: f32 = 120.0;   // how hard the gap's slope pushes oil, against the pull of surface tension
 fn psi(p: vec2f, t: f32) -> f32 { return noise3(vec3f(p * 5.0, t * 0.11)) + 0.45 * noise3(vec3f(p * 12.0 + 9.0, t * 0.17)); }
 // Oil-water tension left where alcohol is, as a fraction: dissolved alcohol counts a little more, being in the water itself.
 fn slack(c: vec4f) -> f32 { return 1.0 - 0.9 * min(1.0, c.g + 1.2 * c.a); }
@@ -59,6 +61,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var fm = 2.5 * (gs * gl - g * dot(g, gs) / gl); fm *= min(1.0, 6.0 / (length(fm) + 1e-5)); f += fm;
 
   f += (ph - 0.4) * (U.g[3].xy - q * U.g[2].x * U.g[2].x * 0.35);   // tilted plate, spinning plate
+  // Dye is heavier than the water it is in: on a tipped dish it runs downhill, a strong drop faster than a faint wash.
+  if (dot(U.bn.zw, U.bn.zw) > 1e-6) { let w = dot(textureSampleLevel(wTex, samp, uv, 0.0).rgb, vec3f(1.0 / 3.0)); f += (1.0 - ph) * w / (w + 0.8) * U.bn.zw; }
+  // Oil doesn't wet the glass, so a thin gap squeezes it and it slides to where there is more room: outward under a curved
+  // glass, away from a pressed side. The push is the slope of tension / gap, felt by the oil alone.
+  // It fades toward the rim, so blobs gather in a loose ring there instead of running off the dish.
+  let cn = textureSampleLevel(coneT, samp, uv, 0.0).r; let gp = gapWith(q, U.g[3], U.g[4], U.g[5].x, U.spk[0], cn); let gr = gapRef(U.g[5].x) / gp;
+  f += ph * U.g[1].z * slack(c) * DRIFT * (2.0 * U.g[5].x * q + U.g[4].xy) / gapRef(U.g[5].x) * min(gr * gr, 12.0) * (1.0 - smoothstep(0.24, 0.4, length(q)));
   f += -U.g[2].y * vec2f(-q.y, q.x);                                  // liquid lags when the platter speeds up
   let h = 0.004; let p0 = psi(q, t);
   f += U.g[1].w * vec2f(psi(q + vec2f(0.0, h), t) - p0, -(psi(q + vec2f(h, 0.0), t) - p0)) / h * (1.0 - 0.45 * ph);
@@ -72,7 +81,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
 
   // Drag between two glasses grows as the gap closes, and oil is thicker than water.
-  let cn = textureSampleLevel(coneT, samp, uv, 0.0).r; let gp = gapWith(q, U.g[3], U.g[4], U.g[5].x, U.spk[0], cn); let gr = gapRef(U.g[5].x) / gp;
   let drag = U.g[1].x * (1.0 + (U.g[5].y - 1.0) * ph) * min(gr * gr, 40.0);
   let A = 1.0 / (1.0 + dt * drag);
 

@@ -87,14 +87,11 @@ shows only by its edges and where it pushes the dye aside. Some bottles do more 
 
 - **Colour-shifters** need nothing special: a thick dose passes only the light it absorbs least, so rose runs from pink
   to red and honey from gold to red.
-- **Neon green, pink and blue** fluoresce. **Blacklight** (Light tab) turns the lamp down to a deep violet and the dye up.
+- **Neon green, pink, blue, orange and aqua** fluoresce. **Blacklight** (Light tab) turns the lamp down to a deep violet and the dye up.
   A little of the glow shows under the white lamp too. The camera's exposure is held still under it, so the dark stays dark.
-- **Silver and gold pearl** are flakes of mica that turn with the liquid: their sheen follows the folds the flow has drawn
-  them into, and swings where it shears.
 
-How much of a dye glows (+) or is pearl (-) is the fourth number of its ink, and rides in the alpha of the dye and oil
-textures, carried like any colour. Sharing one channel, the two cancel where they mix. The tiniest oil droplets (the GPU
-particles) carry colour only.
+How much of a dye glows is the fourth number of its ink, and rides in the alpha of the dye and oil textures, carried like
+any colour. The tiniest oil droplets (the GPU particles) carry colour only.
 
 **Newton's rings** (Light tab) show where the glasses nearly touch: press a rim, or play something with a loud kick. Each
 ring marks one thickness of the gap.
@@ -102,8 +99,8 @@ ring marks one thickness of the gap.
 The autopilot works
 one patch of the dish at a time, a drop or a few, and keeps a rough tally of how much dye each dish holds so it doesn't
 flood it. Kits (`LL.RECIPES`) are just the bottles it reaches for, and the
-lamp. Blue hour, Stained glass, Blacklight and Mother of pearl also tint the oil it pours (and New plate's); Blacklight
-turns the blacklight on.
+lamp. Blue hour, Stained glass, Blacklight and Day-Glo also tint the oil it pours (and New plate's); the last
+two turn the blacklight on.
 
 **A blank start.** The show opens on one dish of clear water, with the autopilot off: the first drop is yours. **New
 plate** (N) pours a ready-made one, with pools and droplets of oil, and **Drain** (C) empties it. Changing the dyes leaves the plate
@@ -122,8 +119,10 @@ what it does to the dish picked in the tray (`LL.AUTO_DISH`). Each dish runs its
   too). The upper dish starts at 30%, the others at 20%, so the top still gets the most attention.
 - **Oil level**: how much of the dish it keeps covered in oil, 45% by default. It tops the oil up faster the further
   below that it is, holds back water while it's under, and gently drains big pools when it's over.
-- **Dye, Water, Alcohol, Stir, Squeeze**: how often it reaches for each, against its usual rate (1×). Dye covers its
-  drops and the spatter flicks; Squeeze is its hands on the rim. Never turns that tool off for the dish.
+- **Dye, Water, Alcohol, Stir, Squeeze, Tilt**: how often it reaches for each, against its usual rate (1×); Never turns it off. Dye covers its
+  drops and the spatter flicks; Squeeze is its hands on the rim. It has six touches (`LL.TOUCH`): quick down and
+  slow up, a slow build let go suddenly, slow both ways, a wavering hold, kneading, and a tap. Each one's timing, depth
+  and curve are drawn afresh, and the same touch never comes twice running.
 - **Music**: how closely it follows its dish's band of the music (the same band the EQ gives that dish's speaker), 70%
   by default. With music playing:
   - **Pace follows the band.** The dish's Pace is multiplied by 0.35× to 2×, by how loud the band has been over the
@@ -237,6 +236,18 @@ evenly. Closing the gap pushes liquid out everywhere at once (`s = -(ḣ + ȧ·q
 closest. The film resists as its thinnest point does, so a press lands fast and the glass settles back slowly once
 you let go. The autopilot makes the same moves: presses, rolls, the odd lift, and now and then both hands at once.
 Constants: `LL.GLASS` in `src/show.js`.
+
+**Oil drifts to where it has room.** Oil doesn't wet the glass, so a thin gap squeezes it, and it slides toward the wider
+part: outward under a curved glass, and away from a pressed side. The push is surface tension times the slope of 1/gap
+(`DRIFT` in `forces.wgsl` and `shaders.js`), so there is none under a flat glass, more with more curve or tension, and
+less where there is alcohol. It fades toward the rim, where blobs gather in a loose ring instead of running off the
+dish. The autopilot pours its oil nearer the middle the more the glass is curved, so the middle doesn't empty.
+
+**Tilt** tips the whole dish. Hold any point and that side goes down, further from the middle for steeper; move round to
+swing the liquid about, and let go to level it. Liquid can't pile up between two glasses, so only what is lighter or
+heavier than the rest moves: oil climbs, and dye, heavier than its water, runs down in streams that curl at the front,
+a strong drop faster than a faint wash. Clear water just makes way. Dishes resting on a tipped one tip with it, and the
+glass slips a little downhill. Constants: `LL.TILT`.
 
 The glass also moves as a body. Its tip has inertia, so a glass let go rocks back to level: a few swings, each about
 half the last. The film damps the rocking as `1/g²` at its thinnest point, so a hard press stays cushioned and a glass

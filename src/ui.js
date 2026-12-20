@@ -12,6 +12,7 @@ LL.boot = (E) => {
   for (const k of ['spinTop', 'spinMiddle', 'spinBottom']) set[k] = Math.max(-2, Math.min(2, +set[k] || 0));   // older saves went to 33 rpm
   // Saves from before the show opened blank: start them the new way once, then keep whatever is chosen.
   if (Object.keys(saved).length && !saved.scene) Object.assign(set, { layers: 1, auto: false });
+  if (!LL.RECIPES.some((r) => r.name === set.recipe)) set.recipe = LL.DEFAULTS.recipe;   // a kit since taken out
   const pose = { tool: 'dye', dye: 'blue', oil: 'clear', dish: 'top' };   // the bottle for water (dye), and the one for the oil
   const bottle = () => pose.tool === 'oil' ? 'oil' : 'dye';
   let noteTimer, saveTimer, best = 0;   // best: the highest detail not yet found too slow
@@ -39,11 +40,12 @@ LL.boot = (E) => {
     ['spatter', 'Spatter', '<circle cx="8" cy="9" r="4"/><circle cx="17" cy="6" r="2"/><circle cx="17" cy="15" r="3"/><circle cx="8" cy="19" r="1.5"/>'],
     ['squeeze', 'Squeeze', '<path d="M3 9c5 4 13 4 18 0M3 15c5-4 13-4 18 0M12 2v5M12 22v-5M10 5l2 2 2-2M10 19l2-2 2 2"/>'],
     ['stir', 'Stir', '<path d="M20 12a8 8 0 1 1-4-7M16 12a4 4 0 1 1-2-3.500"/><path d="M13 2l3 3-3 3"/>'],
+    ['tilt', 'Tilt', '<path d="M3 8l18 7"/><path d="M3 8c0 5 4 9 9 10M21 15c-2 3-5 4-9 3"/><path d="M19 4v6M16.500 7.500L19 10l2.500-2.500"/>'],
   ];
   const css = (t) => `rgb(${t.map((v) => Math.round(255 * Math.pow(v, 1 / 2.2)))})`;
   $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" aria-label="${n}" aria-keyshortcuts="${i + 1}"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg><span>${n}</span></button>`).join('');
   // Each dye in its bottle; then clear oil, which only the Oil tool can pour.
-  $('dyes').innerHTML = [...LL.DYES, { id: 'clear', name: 'Clear oil', t: [0, 0, 0] }].map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}${d.glow ? ': glows under the Blacklight' : d.pearl ? ': shows the flow' : ''}"${d.glow ? ` class="glow" style="--c:${css(d.t)}"` : ''}><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" ${d.id === 'clear' ? 'fill="none" stroke="#8d837a" stroke-width="2"' : `fill="${d.pearl ? `url(#p-${d.id})` : css(d.t)}"`}/>${d.pearl ? `<defs><linearGradient id="p-${d.id}" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".35" stop-color="${css(d.t)}"/><stop offset=".6" stop-color="${css(d.t.map((v) => v * v * .3))}"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>` : ''}<path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
+  $('dyes').innerHTML = [...LL.DYES, { id: 'clear', name: 'Clear oil', t: [0, 0, 0] }].map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}${d.glow ? ': glows under the Blacklight' : ''}"${d.glow ? ` class="glow" style="--c:${css(d.t)}"` : ''}><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" ${d.id === 'clear' ? 'fill="none" stroke="#8d837a" stroke-width="2"' : `fill="${css(d.t)}"`}/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
   let shownLayers = 0;
   const USES_DYE = ['dye', 'spatter', 'oil'];   // clear water has no colour of its own; oil can be tinted as it is poured
   const syncTray = () => {
@@ -72,7 +74,7 @@ LL.boot = (E) => {
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
     // What the autopilot does to the same dish: how busy it is, how much oil it keeps, and how often it uses each tool.
     ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['autoOil', 'Oil level', 0, .9, .01, pct], ['autoDye', 'Dye', 0, 2, .05, often],
-      ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often], ['autoMusic', 'Music', 0, 1, .01, (v) => v < .01 ? 'Ignores it' : pct(v)]], true],
+      ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often], ['autoTilt', 'Tilt', 0, 2, .05, often], ['autoMusic', 'Music', 0, 1, .01, (v) => v < .01 ? 'Ignores it' : pct(v)]], true],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['blacklight', 'Blacklight', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['newton', 'Newton’s rings', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['feedback', 'Feedback', 0, 1, .01, pct],
       ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct], ['picSize', 'Picture size', .3, 1.6, .01, pct]]],
   ];
@@ -263,6 +265,7 @@ LL.boot = (E) => {
       const qx = ((x - r.left) / r.width - .5) * v[0], qy = (.5 - (y - r.top) / r.height) * v[1], th = Math.atan2(qy, qx), R = LL.GLASS.reach * k / v[0] * r.width;
       x = r.left + r.width / 2 + Math.cos(th) * R; y = r.top + r.height / 2 - Math.sin(th) * R; d = 34;
     }
+    if (pose.tool === 'tilt') d = 34;
     s.width = s.height = `${d}px`; s.transform = `translate(${x - d / 2}px,${y - d / 2}px)`; s.opacity = hover ? .8 : 0;
   };
 

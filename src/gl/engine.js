@@ -118,7 +118,7 @@ LL.createEngine = (canvas) => {
       draw('coarse', this.C, { uS: liquid.r.tex[0], uN: nv });
       draw('velocity', vel.w, {
         uVel: vel.r.t, uC: this.C.t, uN: nv, uDt: dt, uTime: time + (this.phase || 0), uDrag: k.drag, uVisc: k.visc, uSigma: k.sigma, uHeat: k.heat,
-        uSpin: this.omega, uSpinAcc: acc, uSwirl: k.swirl, uOilVisc: k.oilVisc, uGlass: glass, uGlassA: glassA, uSpk: this.speaker || ZERO12, uCone: this.cone.t, uTilt: [this.tilt[0] * k.gravity, this.tilt[1] * k.gravity],
+        uSpin: this.omega, uSpinAcc: acc, uSwirl: k.swirl, uOilVisc: k.oilVisc, uGlass: glass, uGlassA: glassA, uSpk: this.speaker || ZERO12, uCone: this.cone.t, uTilt: [this.tilt[0] * k.gravity, this.tilt[1] * k.gravity], uRun: this.run || [0, 0], uW: liquid.r.tex[1],
         uStirs: stirs.length, uStir: stirs.flatMap((s) => [s.x, s.y, s.vx, s.vy]), uStirR: stirs.flatMap((s) => [s.r, s.k]),
       }); vel.swap();
       draw('divergence', this.D, { uVel: vel.r.t, uC: this.C.t, uN: nv, uMarangoni: k.marangoni, uGlass: glass, uGlassA: glassA, uSpk: this.speaker || ZERO12, uCone: this.cone.t, uPresses: presses.length, uPress: presses.flatMap((p) => [p.x, p.y, p.r, p.rate]) });
@@ -240,7 +240,7 @@ LL.createEngine = (canvas) => {
       // The sheet: its longer side is picSize across, in units of the upper dish (the lamp lies still under all three).
       uPic: (pic || noPic).t, uPicS: pic ? ((a, s) => [a >= 1 ? s : s * a, a >= 1 ? s / a : s, 1, 0])(pic.w / pic.h, .5 * (v.picSize ?? 1)) : [1, 1, 0, 0] };
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
-    const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uVel: d.vel.r.t, uBelow: under,
+    const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uBelow: under,
       uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m, uLook: d.look || [0, 0, 0, 0] });
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
     // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.

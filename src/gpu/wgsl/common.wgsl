@@ -2,7 +2,7 @@
 const R: f32 = 0.485;
 const PI: f32 = 3.14159265;
 
-struct Pour { a: vec4f, b: vec4f, c: vec4f }   // a: from xy, to xy   b: radius, type, amount, seed   c: dye (w: glow or pearl)
+struct Pour { a: vec4f, b: vec4f, c: vec4f }   // a: from xy, to xy   b: radius, type, amount, seed   c: dye (w: glow)
 struct Stir { a: vec4f, b: vec4f }             // a: xy, velocity xy  b: radius, strength
 // g[0] nv, nd, dt, time        g[1] drag, viscosity, surface tension, heat
 // g[2] spin, spin accel, swirl, Marangoni      g[3] gravity tilt xy, glass gap, gap rate
@@ -10,7 +10,8 @@ struct Stir { a: vec4f, b: vec4f }             // a: xy, velocity xy  b: radius,
 // g[6] base dye rgb, oil-level bias            g[7] fine, pours, stirs, presses
 // spk[0] cone amplitude, its rate, the shape's angle on this dish   spk[1], spk[2] the two drum shapes: m, zero of J_m, weight
 // A drop of dye spreading. a: centre xy, last front, this front   b: final radius, core and ring dye, seed
-// c: ink (absorbance of one unit), lobes   d: bead radius on its first frame (else 0), glow or pearl
+// c: ink (absorbance of one unit), lobes   d: bead radius on its first frame (else 0), glow
+// bn: how many blooms, how fast alcohol fades, and which way dye runs on a tipped dish (zw)
 struct Bloom { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
 struct Dish { g: array<vec4f, 8>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16>, spk: array<vec4f, 3>, bn: vec4f, blooms: array<Bloom, 24> }
 // How much dye a bloom leaves at rho (its final radius = 1): a dark core, a saturated ring, a denser front.

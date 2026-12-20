@@ -134,7 +134,7 @@ export async function createGPUEngine(canvas) {
       stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 224 + i * 8));
       presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 288 + i * 4));
       f.set(this.speaker, 352);
-      const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length; f[365] = k.linger;
+      const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length; f[365] = k.linger; f.set(this.run || [0, 0], 366);
       bl.forEach((b, i) => f.set([b.x, b.y, b.R0, b.R1, b.Rm, b.core, b.ring, b.seed, b.ink[0], b.ink[1], b.ink[2], b.amp, b.bead, b.ink[3] || 0, 0, 0], 368 + i * 16));
       device.queue.writeBuffer(this.U.b, 0, f);
       const q = this.puni, sp = this.sprays.slice(0, 8); q.fill(0); q.set([dt, MAXP, sp.length, time], 0);
@@ -146,7 +146,7 @@ export async function createGPUEngine(canvas) {
       const { nv, nd, levels: L } = this, l0 = L[0], c = this.cur;
       run(pass, 'cone', [this.U, this.cone], 16, 16);
       run(pass, 'coarse', [this.U, this.S, samp, this.C], wg(nv), wg(nv));
-      run(pass, 'forces', [this.U, this.vel, this.C, samp, this.ustar, l0.c, this.cone], wg(nv), wg(nv));
+      run(pass, 'forces', [this.U, this.vel, this.C, samp, this.ustar, l0.c, this.cone, this.W[c]], wg(nv), wg(nv));
       run(pass, 'rhs', [this.U, this.ustar, l0.b], wg(nv), wg(nv));
       // Multigrid V-cycles, warm-started from the last step's pressure.
       const smooth = (l, n) => { for (let i = 0; i < n; i++) { run(pass, 'red', [l.p, l.b, l.c], wg(l.n), wg(l.n)); run(pass, 'black', [l.p, l.b, l.c], wg(l.n), wg(l.n)); } };
@@ -273,7 +273,7 @@ export async function createGPUEngine(canvas) {
     for (const d of E.dishes) d.optics(pass);
     const [now, prev] = frame % 2 ? scene : [scene[1], scene[0]];
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
-    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out, pic || noPic, d.vel], wg(w), wg(h));
+    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out, pic || noPic], wg(w), wg(h));
     if (n === 3) { paint(B, 2, glowB, layerB); paint(M, 1, layerB, layerM); paint(T, 0, layerM, now); }
     else if (n === 2) { paint(B, 2, glowB, layerB); paint(T, 0, layerB, now); }
     else paint(T, 0, glowB, now);

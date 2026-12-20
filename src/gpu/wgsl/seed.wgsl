@@ -5,7 +5,7 @@ struct Seed { a: vec4f, w: array<vec4f, 3>, o: array<vec4f, 3> }   // a: seed, s
 @group(0) @binding(2) var wOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var oOut: texture_storage_2d<rgba16float, write>;
 
-fn pick(c: array<vec4f, 3>, t0: f32) -> vec4f {   // w: glow (+) or pearl (-)
+fn pick(c: array<vec4f, 3>, t0: f32) -> vec4f {   // w: glow
   let t = clamp(t0, 0.0, 1.0) * 2.0;
   if (t < 1.0) { return mix(c[0], c[1], smoothstep(0.25, 0.75, t)); }
   return mix(c[1], c[2], smoothstep(1.25, 1.75, t));

@@ -3,8 +3,7 @@ window.LL = window.LL || {};
 
 // Dyes are written as the colour white light becomes after passing through them, then kept as absorbance. A thicker dose
 // keeps only the light it absorbs least, so some change hue: rose runs from pink to red, honey from gold to red.
-// glow: fluorescent, it gives off light of its own, most of it under the blacklight. pearl: mica that shows the flow.
-// The two share one channel in the liquid (glow adds to it, pearl takes away), so where they mix they cancel.
+// glow: fluorescent, it gives off light of its own, most of it under the blacklight.
 LL.DYES = [
   { id: 'magenta', name: 'Magenta', t: [1, .035, .42] }, { id: 'crimson', name: 'Crimson', t: [.9, .015, .05] },
   { id: 'orange', name: 'Orange', t: [1, .3, .012] }, { id: 'yellow', name: 'Yellow', t: [1, .82, .03] },
@@ -15,10 +14,10 @@ LL.DYES = [
   { id: 'plum', name: 'Plum', t: [.74, .1, .42] }, { id: 'smoke', name: 'Smoke', t: [.64, .62, .67] },
   { id: 'neongreen', name: 'Neon green', t: [.5, 1, .12], glow: 1 }, { id: 'neonpink', name: 'Neon pink', t: [1, .28, .62], glow: 1 },
   { id: 'neonblue', name: 'Neon blue', t: [.3, .62, 1], glow: 1 },
-  { id: 'silver', name: 'Silver pearl', t: [.88, .9, .94], pearl: 1 }, { id: 'gold', name: 'Gold pearl', t: [.97, .74, .3], pearl: 1 },
+  { id: 'neonorange', name: 'Neon orange', t: [1, .2, .03], glow: 1 }, { id: 'neonaqua', name: 'Neon aqua', t: [.08, 1, .72], glow: 1 },
 ];
-// Absorbance (rgb), then how much glows (+) or is pearl (-). An id that is no dye ('clear') leaves the liquid clear.
-LL.absorb = (id, amount = 1) => { const d = LL.DYES.find((x) => x.id === id); return d ? [...d.t.map((v) => -Math.log(v) * amount), ((d.glow || 0) - (d.pearl || 0)) * amount] : [0, 0, 0, 0]; };
+// Absorbance (rgb), then how much glows. An id that is no dye ('clear') leaves the liquid clear.
+LL.absorb = (id, amount = 1) => { const d = LL.DYES.find((x) => x.id === id); return d ? [...d.t.map((v) => -Math.log(v) * amount), (d.glow || 0) * amount] : [0, 0, 0, 0]; };
 LL.OIL_DYE = .8;   // how strongly tinted oil is dyed: it lies thick, so it needs far less than a drop in water
 
 // The colour of one dye at unit strength, scaled so its strongest channel is 1: what a drop carries, per unit of dye.
@@ -38,7 +37,7 @@ LL.RECIPES = [
   { name: 'Blue hour', dyes: [['violet', 'blue', 'magenta'], ['cyan', 'violet'], ['magenta', 'violet']], oils: [['orange', 'magenta', 'cyan'], ['rose', 'cyan'], ['blue', 'orange']], lamp: [[1, .95, .95], [.75, .7, 1], [1, .65, .75]], tablet: .1 },
   { name: 'Stained glass', dyes: [['blue', 'teal', 'plum'], ['yellow', 'lime'], ['cyan', 'rose']], oils: [['crimson', 'yellow', 'orange'], ['green', 'blue'], ['honey', 'rose']], lamp: [[1, .97, .9], [1, .85, .6], [.8, .9, 1]], tablet: 0 },
   { name: 'Blacklight', dyes: [['neongreen', 'neonpink', 'neonblue'], ['neonpink', 'violet'], ['neonblue', 'neongreen']], oils: [['clear', 'neonpink', 'neongreen'], ['clear'], ['neonblue', 'clear']], lamp: [[.93, .95, 1], [.7, .6, 1], [.5, .7, 1]], tablet: 0, blacklight: 1 },
-  { name: 'Mother of pearl', dyes: [['silver', 'rose', 'teal'], ['silver', 'honey'], ['gold', 'violet']], oils: [['gold', 'clear', 'silver'], ['clear'], ['rose', 'clear']], lamp: [[1, .97, .93], [1, .85, .9], [.8, .95, 1]], tablet: 0 },
+  { name: 'Day-Glo', dyes: [['neonorange', 'neonpink', 'neonaqua'], ['neonorange', 'neongreen'], ['neonaqua', 'neonpink']], oils: [['neonaqua', 'clear', 'neonorange'], ['clear'], ['neonpink', 'clear']], lamp: [[1, .9, .95], [1, .6, .9], [.6, .8, 1]], tablet: 0, blacklight: .88 },
 ];
 /* One drop of concentrated dye. mass: dye times area, so a drop mixed through a whole dish tints it to about 1
    (absorbance, strongest channel). A drop on water sinks and spreads as a dense disc with a lobed front: radius from
@@ -59,8 +58,19 @@ for (const [k, v] of Object.entries(LL.PER_DISH)) for (const s of LL.SIDES) LL.D
 /* How the autopilot works each dish: its pace (0 leaves the dish alone), how much oil it keeps on the plate, and how
    often it reaches for each tool, against its usual rate. The upper dish gets the most attention, as before. autoMusic:
    how closely it follows its dish's band of the music (see LL.GROOVE). */
-LL.AUTO_DISH = { autoPace: .3, autoOil: .45, autoDye: 1, autoWater: 1, autoAlcohol: 1, autoStir: 1, autoSqueeze: 1, autoMusic: .7 };
+LL.AUTO_DISH = { autoPace: .3, autoOil: .45, autoDye: 1, autoWater: 1, autoAlcohol: 1, autoStir: 1, autoSqueeze: 1, autoTilt: 1, autoMusic: .7 };
 for (const [k, v] of Object.entries(LL.AUTO_DISH)) for (const s of LL.SIDES) LL.DEFAULTS[k + s] = k === 'autoPace' && s !== 'Top' ? .2 : v;
+/* How the autopilot's hand presses a rim. attack, hold, release: seconds to come down, stay and let go, each drawn from its
+   range (short ones as likely as long). wave: how far the pressure lets up while it holds, rate times a second.
+   odds: how often it's chosen; beat: the same when it lands on a hit in the music, where a hand comes down quick. */
+LL.TOUCH = {
+  press: { odds: 3, beat: 5, attack: [.08, .35], hold: [0, .5], release: [1.2, 4] },                             // down quick, up slowly
+  swell: { odds: 3, beat: 1, attack: [1.2, 3.5], hold: [0, .4], release: [.15, .5] },                            // builds, then lets go
+  lean:  { odds: 3, beat: 1, attack: [1, 3], hold: [.2, 1.5], release: [1, 3.5] },                               // slow both ways
+  hold:  { odds: 2, beat: 2, attack: [.2, 1.2], hold: [1.5, 4], release: [.5, 2.5], wave: [.2, .5], rate: [.15, .45] },   // stays, never quite still
+  knead: { odds: 2, beat: 2, attack: [.12, .5], hold: [1.2, 3.5], release: [.3, 1.2], wave: [.65, 1], rate: [.5, 1.2] },   // works it, push after push
+  tap:   { odds: 1, beat: 3, attack: [.05, .15], hold: [0, .15], release: [.2, .7] },
+};
 /* What each dish hears of the speaker: a band of the music (its centre in Hz, its width in octaves) and how hard that
    band shakes it. Like an EQ: the upper dish takes the kick, the middle the low mids, the lower the snap up top. */
 LL.BANDS = { band: { Top: 70, Middle: 400, Bottom: 2500 }, bandWidth: 1.5, bandGain: 1, lo: 25, hi: 12000 };
@@ -81,6 +91,11 @@ LL.GLASS = { K: 2.4, c: .2, Kt: 5, kT: 24, ct: .4, curve: 3, min: .22, max: 1.8,
   // What the moving glass does to the light: tipped, the liquid under it is a wedge, a prism that shifts the view of
   // everything beneath (wedge); the tipped lid also shifts the view of its own dish (lid).
   optics: { wedge: .012, lid: .005 } };
+/* Tipping a dish: one side held down. Liquid can't pile up between two glasses, so only what is lighter or heavier than
+   the rest moves: oil climbs (oil: how hard), dye runs down (dye), and clear water just makes way. rate: how fast the dish
+   follows the hand, and levels out again; slide: how far the glass slips downhill; reach: how far out from the middle a
+   hand tips it all the way. */
+LL.TILT = { oil: 1.5, dye: .85, rate: 5, slide: .014, reach: .4 };
 /* A big speaker under the platter. Its cone shakes the glass in one of a drum's standing waves (the rim stays still), and
    the bass note picks which: [m, zero of J_m, frequency over the lowest]. In a Hele-Shaw cell any change of gap pushes
    liquid out of where it closes and draws it into where it opens, so each kick moves the whole dish at once, in that
@@ -102,7 +117,7 @@ LL.createShow = (E, set) => {
   const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
   // Wall time, for matching what the analyser heard to when it is played. Tests can swap in their own clock.
   const now = () => S.wallClock ? S.wallClock() : performance.now() / 1000;
-  const S = { time: 0, hands: [], rims: [], blooms: [], user: new Map(), levels: { bass: 0, mid: 0, high: 0 }, clock: {} };
+  const S = { time: 0, hands: [], rims: [], tips: [], blooms: [], user: new Map(), levels: { bass: 0, mid: 0, high: 0 }, clock: {} };
   const recipe = () => LL.RECIPES.find((r) => r.name === set.recipe) || LL.RECIPES[0];
   S.recipe = recipe;
   // The dye bottles the performer reaches for on each dish.
@@ -120,7 +135,7 @@ LL.createShow = (E, set) => {
     S.applyRecipe();
   };
   S.applyRecipe = () => { for (const d of E.all) d.base = [0, 0, 0]; };
-  S.drain = () => { S.draining = 2; S.hands = []; S.rims = []; S.blooms = []; for (const d of E.dishes) d.ink = null; };
+  S.drain = () => { S.draining = 2; S.hands = []; S.rims = []; S.tips = []; S.blooms = []; for (const d of E.dishes) d.ink = null; };
 
   /* ----- drops of dye -----
      A drop that lands on water sinks and spreads across the bottom as a dense disc, its front lobed, its middle staying
@@ -189,14 +204,26 @@ LL.createShow = (E, set) => {
   };
   S.apply = apply;
 
-  const hand = (dish, tool, o = {}) => {
-    const a = rnd(6.283), d = Math.sqrt(Math.random()) * .36;
+  const hand = (dish, tool, o = {}) => {   // o.reach: how far from the middle it may start
+    const a = rnd(6.283), d = Math.sqrt(Math.random()) * (o.reach ?? .36);
     S.hands.push({ dish, tool, age: 0, life: 1, x: .5 + Math.cos(a) * d, y: .5 + Math.sin(a) * d, dir: rnd(6.283), turn: rnd(-2, 2), speed: rnd(.03, .16), r: .03, seed: rnd(99), ...o });
   };
   const clock = (key, mean, fn, dt) => { S.clock[key] = (S.clock[key] ?? rnd(mean)) - dt; if (S.clock[key] <= 0) { S.clock[key] = mean * rnd(.5, 1.5); fn(); } };
 
   // One dish's autopilot setting (see LL.AUTO_DISH).
   const auto = (d, k) => set[k + LL.SIDES[E.all.indexOf(d)]] ?? LL.AUTO_DISH[k];
+  // One touch on a dish's rim: never the same kind twice running, and somewhere else on the edge each time.
+  const span = ([a, b]) => a > 0 ? a * Math.pow(b / a, Math.random()) : rnd(a, b);
+  const squeeze = (d, m) => {
+    const kinds = Object.entries(LL.TOUCH).filter(([k]) => k !== d.lastTouch), w = ([, t]) => t.odds + (t.beat - t.odds) * m;
+    let n = rnd(kinds.reduce((a, k) => a + w(k), 0)); const [kind, T] = kinds.find((k) => (n -= w(k)) < 0) || kinds[0]; d.lastTouch = kind;
+    const attack = span(T.attack), release = span(T.release), life = attack + span(T.hold) + release;
+    const th = d.lastTouchAt = (d.lastTouchAt ?? rnd(6.283)) + rnd(1, 5.283), lift = Math.random() < .15;
+    // A long touch is a lighter one, or it would push everything to one side; its roll is slower too.
+    const peak = (lift ? -rnd(.25, .6) : rnd(.3, 1)) * (1.1 - .45 * Math.min(1, life / 6)), roll = Math.random() < .45 ? rnd(-1, 1) * Math.min(3, 4.5 / life) : 0;
+    const h = { dish: d, th, roll, peak, age: 0, life, attack, release, bendIn: rnd(.7, 1.8), bendOut: rnd(.7, 1.8), wave: T.wave ? rnd(...T.wave) : 0, rate: T.rate ? span(T.rate) : 0 };
+    S.rims.push(h); if (!lift && Math.random() < .2) S.rims.push({ ...h, th: th + Math.PI, peak: peak * rnd(.6, 1) });
+  };
   const perform = (dt) => {
     // How much dye each dish should hold: a fresh plate fills fast, a full one is left to thin and be stirred.
     const INK = .45, want = (d) => Math.max(0, 1 - (d.ink || 0) / INK), ink = (d) => LL.absorb(pick(kit(d)));
@@ -224,30 +251,32 @@ LL.createShow = (E, set) => {
       every('dye' + s, 4, () => { if (want(d) > .05) dropper(d); }, tool('autoDye'));
       every('fleck' + s, 16, () => { if (want(d) > .2) apply(d, 'spatter', [.5, .5], [.5 + rnd(-.25, .25), .5 + rnd(-.25, .25)], { r: rnd(.02, .05), ink: ink(d) }); }, tool('autoDye'));
       // Oil comes faster the further the dish is below its level, and stops once it is there.
-      every('oil' + s, 3, () => { if (d.coverage < level + .1) hand(d, 'oil', { color: LL.absorb(pick(oilKit(d)), LL.OIL_DYE), life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * (1 + Math.max(-.8, (level - d.coverage) * 8)));
+      // Under a curved glass it slides outward by itself, so the more the curve, the nearer the middle it is poured.
+      every('oil' + s, 3, () => { if (d.coverage < level + .1) hand(d, 'oil', { reach: .36 - .04 * Math.min(6, d.curve ?? 3), color: LL.absorb(pick(oilKit(d)), LL.OIL_DYE), life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * (1 + Math.max(-.8, (level - d.coverage) * 8)));
       every('water' + s, 6, () => { if (d.coverage > level - .06) hand(d, 'water', { life: rnd(.2, .6), r: rnd(.015, .035), speed: rnd(.1, .4) }); }, tool('autoWater'));
       every('alcohol' + s, 16, () => { const n = 1 + (rnd(4) | 0), a = rnd(6.283), o = rnd(.3); for (let i = 0; i < n; i++) hand(d, 'alcohol', { wait: i * rnd(.12, .3), life: .05, r: rnd(.02, .045), x: .5 + Math.cos(a) * o + rnd(-.1, .1), y: .5 + Math.sin(a) * o + rnd(-.1, .1) }); }, tool('autoAlcohol'));
-      // The performer's hands on the rim: a press, sometimes rolled around the edge (the wobble), now and then a lift,
-      // and once in a while both hands on opposite edges for an even squeeze.
-      every('rim' + s, 5, () => {
-        const th = rnd(6.283), life = rnd(.7, 2.6), roll = Math.random() < .45 ? rnd(-3, 3) : 0, peak = Math.random() < .18 ? -rnd(.3, .6) : rnd(.35, .9);
-        S.rims.push({ dish: d, th, roll, peak, age: 0, life, attack: m ? .08 : .2 });   // on the beat, the hand comes down quick
-        if (peak > 0 && Math.random() < .2) S.rims.push({ dish: d, th: th + Math.PI, roll, peak, age: 0, life, attack: m ? .08 : .2 });
-      }, tool('autoSqueeze'));
+      // The performer's hand on the rim, one touch at a time (LL.TOUCH): sometimes rolled around the edge (the wobble), now
+      // and then a lift, and once in a while both hands on opposite edges for an even squeeze.
+      every('rim' + s, 5, () => { if (!S.rims.some((h) => h.dish === d)) squeeze(d, m); }, tool('autoSqueeze'));
+      // Now and then it tips the dish and lets it run, sometimes swinging the low side round.
+      every('tilt' + s, 14, () => {
+        if (S.tips.some((h) => h.dish === d)) return; const attack = rnd(.5, 1.6), release = rnd(.6, 2), life = attack + release + rnd(.5, 3);
+        S.tips.push({ dish: d, th: rnd(6.283), roll: Math.random() < .4 ? rnd(-1.6, 1.6) : 0, peak: rnd(.35, .9), age: 0, life, attack, release });
+      }, tool('autoTilt'));
       every('stir' + s, 6, () => hand(d, 'stir', { life: rnd(.8, 2), r: rnd(.03, .07), speed: rnd(.12, .4), turn: rnd(-4, 4) }), tool('autoStir'));
       if (m) {
         // A surge (the drop after a build): a few drops on the next hits, and both hands bearing down on the rim.
         if (G.surge) {
           for (let i = 0, n = 2 + (rnd(3) | 0); i < n; i++) G.cues.push({ fn: () => (want(d) > .05 ? dropper(d) : hand(d, 'stir', { life: rnd(.8, 1.6), r: rnd(.04, .07), speed: rnd(.2, .4), turn: rnd(-4, 4) })), by: S.time + P.wait * (2 + i) });
           const th = rnd(6.283), peak = rnd(.6, .9) * Math.min(1, auto(d, 'autoSqueeze'));
-          if (peak > 0) for (const a of [th, th + Math.PI]) S.rims.push({ dish: d, th: a, roll: 0, peak, age: 0, life: rnd(1, 1.6), attack: .06 });
+          if (peak > 0) for (const a of [th, th + Math.PI]) { const attack = span([.05, .2]), release = span([.4, 1.8]); S.rims.push({ dish: d, th: a, roll: 0, peak: peak * rnd(.75, 1), age: 0, life: attack + release + rnd(.1, .7), attack, release }); }
         }
         // On a hit, the oldest waiting move lands; any that have waited long enough land anyway. A strong hit may also
         // be a quick press on the rim, on the beat.
         if (G.hit && G.cues.length) G.cues.shift().fn();
         for (const c of G.cues.filter((c) => S.time >= c.by)) { G.cues.splice(G.cues.indexOf(c), 1); c.fn(); }
         if (G.hit > P.accent && Math.random() < m * auto(d, 'autoSqueeze') * .3 * Math.min(1, auto(d, 'autoPace') / .3))
-          S.rims.push({ dish: d, th: rnd(6.283), roll: 0, peak: rnd(.45, .8) * G.hit, age: 0, life: rnd(.25, .45), attack: .04, release: .2 });
+{ const attack = rnd(.03, .07), release = span([.15, .9]); S.rims.push({ dish: d, th: rnd(6.283), roll: 0, peak: rnd(.35, .85) * G.hit, age: 0, life: attack + release + rnd(.12), attack, release }); }
       }
       // Keep the oil level steady, as a careful operator would. The engine applies this to big pools only.
       d.bias = Math.max(-.02, Math.min(.02, (level - d.coverage) * .12));
@@ -402,7 +431,7 @@ LL.createShow = (E, set) => {
   const slideStep = (d, grips, dt) => {
     const G = LL.GLASS.slide, O = LL.GLASS.optics, g = d.glass; g.p = g.p || [0, 0]; g.v = g.v || [0, 0];
     const c = Math.cos(d.angle), s = Math.sin(d.angle), aw = [c * g.a[0] - s * g.a[1], s * g.a[0] + c * g.a[1]];   // the tip, in the projection's frame
-    const F = [-G.k * (g.p[0] + G.roll * aw[0]), -G.k * (g.p[1] + G.roll * aw[1])]; let tq = 0, grip = 0;
+    const tip = d.tip || [0, 0], F = [0, 1].map((j) => -G.k * (g.p[j] + G.roll * aw[j] - LL.TILT.slide * tip[j])); let tq = 0, grip = 0;
     for (const h of grips) {
       const rx = h.x - g.p[0], ry = h.y - g.p[1], gv = [g.v[0] - d.omega * ry, g.v[1] + d.omega * rx];   // the glass's own motion under the finger
       const f = [G.mu * h.k * (h.v[0] - gv[0]), G.mu * h.k * (h.v[1] - gv[1])];
@@ -468,7 +497,10 @@ LL.createShow = (E, set) => {
       h.age += dt; h.th += h.roll * dt;
       // A roll walks the press point around the rim, so the glass wobbles; the fingertip rocks rather than hauls, so it
       // leaves the dish where it is. (Only your own drags along a rim twist it.)
-      const env = ease(h.age / (h.attack ?? .2)) * ease((h.life - h.age) / (h.release ?? .4)); rim(h.dish, h.th, h.peak * env);
+      // Its pressure: easing in, easing out, each at its own rate and curve, and letting up by `wave` at an uneven rhythm.
+      h.beat = (h.beat || 0) + dt * (h.rate || 0) * (1 + .45 * Math.sin(h.age * 1.7 + h.th));
+      const env = Math.pow(ease(h.age / (h.attack ?? .2)), h.bendIn ?? 1) * Math.pow(ease((h.life - h.age) / (h.release ?? .4)), h.bendOut ?? 1);
+      rim(h.dish, h.th, h.peak * env * (1 - (h.wave || 0) * (.5 - .5 * Math.cos(6.283 * h.beat))));
       return h.age < h.life;
     });
 
@@ -487,6 +519,20 @@ LL.createShow = (E, set) => {
     top.tilt = [Math.sin(t * .37) * .5 * sway + lean[0][0], Math.cos(t * .29) * .5 * sway + lean[0][1]];
     mid.tilt = [Math.sin(t * .27 + 1) * .45 * sway + lean[1][0], Math.cos(t * .33 + 2) * .45 * sway + lean[1][1]];
     bot.tilt = [Math.cos(t * .23) * .4 * sway + lean[2][0], Math.sin(t * .31) * .4 * sway + lean[2][1]];
+    // Tipped dishes: where each is being held down, as a push on the projection (length 1 is all the way). What rests on a
+    // dish tips with it. Each follows with a little weight, then levels out.
+    const tips = ORDER.map(() => [0, 0]), tipBy = (d, x, y) => { const i = ORDER.indexOf(d); for (let j = 0; j <= i; j++) { tips[j][0] += x; tips[j][1] += y; } };
+    for (const u of S.user.values()) if (u.tool === 'tilt') { const k = 1 / (LL.TILT.reach * u.dish.scale); tipBy(u.dish, (u.sx - .5) * view[0] * k, (.5 - u.sy) * view[1] * k); }
+    S.tips = S.tips.filter((h) => {
+      h.age += dt; h.th += h.roll * dt; const p = h.peak * ease(h.age / h.attack) * ease((h.life - h.age) / h.release);
+      tipBy(h.dish, Math.cos(h.th) * p, Math.sin(h.th) * p); return h.age < h.life;
+    });
+    ORDER.forEach((d, i) => {
+      const T = tips[i], m = Math.max(1, Math.hypot(T[0], T[1])), k = 1 - Math.exp(-dt * LL.TILT.rate), c = Math.cos(d.angle), s = Math.sin(d.angle);
+      d.tip = d.tip || [0, 0]; for (const j of [0, 1]) { d.tip[j] += (T[j] / m - d.tip[j]) * k; if (Math.abs(d.tip[j]) < 1e-4) d.tip[j] = 0; }
+      const low = [c * d.tip[0] + s * d.tip[1], -s * d.tip[0] + c * d.tip[1]];   // the low side, in the dish's own frame
+      d.tilt[0] -= low[0] * LL.TILT.oil; d.tilt[1] -= low[1] * LL.TILT.oil; d.run = [low[0] * LL.TILT.dye, low[1] * LL.TILT.dye];
+    });
     ORDER.forEach((d, i) => slideStep(d, grips[i], dt));
     for (const d of E.all) if (!ORDER.includes(d)) d.look = [0, 0, 0, 0];
 
@@ -505,7 +551,7 @@ LL.createShow = (E, set) => {
       if (u.gone) S.user.delete(id);
       const r = .012 + set.size * set.size * .085, to = E.toDish(u.dish, u.sx, u.sy, set.zoom, [0, 0]), from = u.last || to; u.last = to; u.age = (u.age || 0) + dt;
       const vx = (to[0] - from[0]) / dt, vy = (to[1] - from[1]) / dt; u.vx = (u.vx || 0) * .6 + vx * .4; u.vy = (u.vy || 0) * .6 + vy * .4;
-      if (u.tool === 'squeeze') { /* a hand on the rim: handled with the glass, above */ }
+      if (u.tool === 'squeeze' || u.tool === 'tilt') { /* hands on the dish itself: handled above */ }
       else if (u.tool === 'alcohol') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 4; if (u.drip <= 0) { u.drip = .16; u.seed = rnd(99); apply(u.dish, 'alcohol', to, to, { r: r * rnd(.7, 1.15), seed: u.seed }); } }
       else if (u.tool === 'mist') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 6; if (u.drip <= 0) { u.drip = .14; apply(u.dish, 'mist', to, to, { r: r * 1.5 + .03, seed: rnd(99) }); } }
       else if (u.tool === 'spatter') { u.drip = (u.drip ?? 0) - dt - Math.hypot(vx, vy) * dt * 5; if (u.drip <= 0) { u.drip = .3; apply(u.dish, 'spatter', to, to, { r: r * .8, ink: u.ink, dir: Math.hypot(u.vx, u.vy) > .05 ? Math.atan2(u.vy, u.vx) : undefined }); } }
