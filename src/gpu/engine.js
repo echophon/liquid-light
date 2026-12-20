@@ -127,12 +127,12 @@ export async function createGPUEngine(canvas) {
       f.set([this.nv, this.nd, dt, time + (this.phase || 0)], 0); f.set([k.drag, k.visc, k.sigma, k.heat], 4); f.set([this.omega, acc, k.swirl, k.marangoni], 8);
       f.set([this.tilt[0] * k.gravity, this.tilt[1] * k.gravity, G.h, G.dh], 12); f.set([G.a[0], G.a[1], G.da[0], G.da[1]], 16);
       f.set([this.curve ?? k.curve, k.oilVisc, k.evap, this.fade || k.fade], 20); f.set([...this.base, this.bias || 0], 24); f.set([k.fine ? 1 : 0, pours.length, stirs.length, presses.length], 28);
-      pours.forEach((p, i) => f.set([p.x0, p.y0, p.x, p.y, p.r, p.type, p.amount, p.seed, ...p.color, 0], 32 + i * 12));
+      pours.forEach((p, i) => f.set([p.x0, p.y0, p.x, p.y, p.r, p.type, p.amount, p.seed, p.color[0], p.color[1], p.color[2], p.color[3] || 0], 32 + i * 12));
       stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 224 + i * 8));
       presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 288 + i * 4));
       f.set(this.speaker, 352);
       const bl = (this.blooms || []).slice(0, 24); f[364] = bl.length; f[365] = k.linger;
-      bl.forEach((b, i) => f.set([b.x, b.y, b.R0, b.R1, b.Rm, b.core, b.ring, b.seed, ...b.ink, b.amp, b.bead, 0, 0, 0], 368 + i * 16));
+      bl.forEach((b, i) => f.set([b.x, b.y, b.R0, b.R1, b.Rm, b.core, b.ring, b.seed, b.ink[0], b.ink[1], b.ink[2], b.amp, b.bead, b.ink[3] || 0, 0, 0], 368 + i * 16));
       device.queue.writeBuffer(this.U.b, 0, f);
       const q = this.puni, sp = this.sprays.slice(0, 8); q.fill(0); q.set([dt, MAXP, sp.length, time], 0);
       sp.forEach((s, i) => q.set([s.x, s.y, s.r, Math.min(256, s.n), ...(s.color || [0, 0, 0]), s.kind, s.seed ?? Math.random() * 99, s.rmin, s.rmax, s.fromOil ? 1 : 0, s.rate || 0, 0, 0, 0], 4 + i * 16));
@@ -184,7 +184,7 @@ export async function createGPUEngine(canvas) {
     { name: 'Ultra', nv: 512, nd: 1536, px: 1600, fine: true }, { name: 'High', nv: 384, nd: 1280, px: 1300, fine: true },
     { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false }, { name: 'Lowest', nv: 128, nd: 512, px: 560, fine: false }];
   const info = adapter.info || {};
-  const E = { device, TIERS, tier: 1, exposure: 1.2, vcycles: 2, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit oil') };
+  const E = { device, TIERS, tier: 1, exposure: .5, vcycles: 2, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit oil') };
   const G = ubuf(96), gu = new Float32Array(96);
   let scene = [], layerB, layerM, glowA, glowAw, glowB, glowBw, frame = 0, lost = false;
   device.lost.then((i) => { lost = true; console.warn('WebGPU device lost:', i?.reason, i?.message); E.onLost?.(i); });
@@ -242,7 +242,7 @@ export async function createGPUEngine(canvas) {
     frame++; const T = E.top, M = E.middle, B = E.bottom, w = canvas.width, h = canvas.height, view = E.view(v.zoom);
     const edge = Math.max(.04, Math.min(.5, .17 * T.nd * view[0] / T.scale / w));
     gu.fill(0);
-    gu.set([view[0], view[1], v.pan[0], v.pan[1], v.lens, v.density, time, v.feedback, v.gain, 0, v.tablet, E.exposure * v.brightness], 0);
+    gu.set([view[0], view[1], v.pan[0], v.pan[1], v.lens, v.density, time, v.feedback, v.gain, v.blacklight || 0, v.tablet, E.exposure * v.brightness], 0);
     gu.set([...v.lamp[0], 0, ...v.lamp[1], 0, ...v.lamp[2], 0], 12);
     gu.set([v.grain, v.bloom, w, h, ...(v.ripple || [0, 0, 0, 0])], 24);
     // The sheet: its longer side is picSize across, in units of the upper dish (the lamp lies still under all three).
@@ -265,7 +265,7 @@ export async function createGPUEngine(canvas) {
     for (const d of E.dishes) d.optics(pass);
     const [now, prev] = frame % 2 ? scene : [scene[1], scene[0]];
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
-    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out, pic || noPic], wg(w), wg(h));
+    const paint = (d, i, under, out) => run(pass, 'composite', [G, vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, under, prev, out, pic || noPic, d.vel], wg(w), wg(h));
     if (n === 3) { paint(B, 2, glowB, layerB); paint(M, 1, layerB, layerM); paint(T, 0, layerM, now); }
     else if (n === 2) { paint(B, 2, glowB, layerB); paint(T, 0, layerB, now); }
     else paint(T, 0, glowB, now);
@@ -302,7 +302,8 @@ export async function createGPUEngine(canvas) {
         E.luma = a[2] / RSCALE[2] / (w * h);
       }).catch(() => { readBusy[slot] = false; });
     }
-    if (E.luma) { const want = Math.max(.4, Math.min(3, .76 / E.luma)); E.exposure += (want - E.exposure) * .02; }
+    if (E.luma) { let want = Math.max(.4, Math.min(3, .76 / E.luma)); want += (.5 - want) * (v.blacklight || 0);   // under the blacklight the dark stays dark
+      E.exposure += (want - E.exposure) * (E.metered ? .02 : 1); E.metered = true; }   // the first reading counts in full, so the show doesn't open on a flash
   };
 
   /* ---------- for tests and the stats overlay ---------- */

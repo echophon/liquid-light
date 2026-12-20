@@ -55,8 +55,8 @@ which saves memory: a dish at Ultra holds about 230 MB of textures.
 
 ## Dye
 
-The plate starts clear: water and mineral oil, under a white lamp. All the colour comes from drops of concentrated,
-water-soluble dye (the Dye tool is a dropper; Spatter flicks a spray of small drops). Dye is stored as absorbance and
+The plate starts clear, under a white lamp. The colour comes from drops of concentrated, water-soluble dye (the Dye tool
+is a dropper; Spatter flicks a spray of small drops) and from tinting the oil as it is poured. Dye is stored as absorbance and
 shown by Beer-Lambert, so a thick dose looks nearly black (blue goes black, yellow deep red), a thinner one is
 saturated, and a thin wash is pale. Overlapping dyes add their absorbance, so blue over yellow is green.
 
@@ -73,16 +73,42 @@ saturated, and a thin wash is pale. Overlapping dyes add their absorbance, so bl
   8 texels across: the edge sharpener melts anything curved tighter than about 5, and a smaller bead would melt away
   with all its dye.
 
-The oil and water are clear, so the oil shows only by its edges and where it pushes the dye aside. The autopilot works
+**The bottles** (`LL.DYES`). With Dye or Spatter they colour the water; with **Oil** picked, the same bottles tint the
+oil you pour, and a clear one (the default) joins the end of the row. Each tool remembers its own bottle. Oil holds its
+colour inside a crisp edge, where dye in water spreads and frays (`LL.OIL_DYE` sets how strongly it is tinted). Clear oil
+shows only by its edges and where it pushes the dye aside. Some bottles do more than absorb:
+
+- **Colour-shifters** need nothing special: a thick dose passes only the light it absorbs least, so rose runs from pink
+  to red and honey from gold to red.
+- **Neon green, pink and blue** fluoresce. **Blacklight** (Light tab) turns the lamp down to a deep violet and the dye up.
+  A little of the glow shows under the white lamp too. The camera's exposure is held still under it, so the dark stays dark.
+- **Silver and gold pearl** are flakes of mica that turn with the liquid: their sheen follows the folds the flow has drawn
+  them into, and swings where it shears.
+
+How much of a dye glows (+) or is pearl (-) is the fourth number of its ink, and rides in the alpha of the dye and oil
+textures, carried like any colour. Sharing one channel, the two cancel where they mix. The tiniest oil droplets (the GPU
+particles) carry colour only.
+
+**Newton's rings** (Light tab) show where the glasses nearly touch: press a rim, or play something with a loud kick. Each
+ring marks one thickness of the gap.
+
+The autopilot works
 one patch of the dish at a time, a drop or a few, and keeps a rough tally of how much dye each dish holds so it doesn't
-flood it. Kits (`LL.RECIPES`) are just the bottles it reaches for, and the lamp.
+flood it. Kits (`LL.RECIPES`) are just the bottles it reaches for, and the
+lamp. Blue hour, Stained glass, Blacklight and Mother of pearl also tint the oil it pours (and New plate's); Blacklight
+turns the blacklight on.
+
+**A blank start.** The show opens on one dish of clear water, with the autopilot off: the first drop is yours. **New
+plate** (N) pours a ready-made one, with pools and droplets of oil, and **Drain** (C) empties it. Changing the dyes leaves the plate
+alone: the autopilot's next drop has the new colours. The plate itself isn't saved, but the number of dishes and the autopilot are, like the other controls. Saves from
+before this go back to one dish and no autopilot once (`scene` marks the ones that have).
 
 **Still until touched.** By default nothing moves the liquid on its own: the turntable is stopped, the lamp gives no
 heat (0% heat now means none), and the dish only tilts when a hand presses its rim. A drop takes a few seconds to
 spread and then barely diffuses; a stir or a squeeze is what sets the dye moving. The autopilot is slow too: a drop
 every few seconds, and the occasional stir or press on the rim.
 
-**Autopilot, dish by dish.** The Autopilot button (A) turns it on and off for the whole lamp; the Autopilot tab sets
+**Autopilot, dish by dish.** The Autopilot button (A) turns it on and off for the whole lamp (off to begin with); the Autopilot tab sets
 what it does to the dish picked in the tray (`LL.AUTO_DISH`). Each dish runs its own clocks:
 
 - **Pace**: how busy it is with that dish. 0 is Off, and the autopilot leaves the dish alone entirely (the hi-hats
@@ -138,7 +164,7 @@ nearest neighbours it pushed the finest wiggle the grid can hold (one cell each 
 comb. The curvature now comes from a 1-2-1 blurred phase, which removes that wiggle and keeps drops round. Above 75%
 the next mode goes unstable as well, so the slider stops adding there.
 
-**Dishes on the lamp** (Controls → Dishes): one by default, the upper glass on its own, filling the view and lit by
+**Dishes on the lamp** (the list beside the dish buttons in the tray): one by default, the upper glass on its own, filling the view and lit by
 the lamp directly. Two puts it on the lower dish, three adds the middle one. Dishes set aside keep their liquid and are
 not simulated or drawn.
 
@@ -151,8 +177,9 @@ gives its one value to every dish.
 
 Everything you touch is in one column down the right, 292 px wide. The buttons are along its top. The tray sits just
 under them, in the upper right corner: the EQ, a row for music, the picture and recording (Track…, Mic, Stop, Picture…, Remove, Record), the tools, the
-dyes, then the dish picker (Upper / Middle / Lower, which the Dish and Autopilot controls follow) and its turntable. Controls opens
-just below the tray: the dye kit, then Show, Dish, Autopilot and Light under tabs, one at a time, then Detail. It all fits without
+dyes, then how many dishes are on the lamp, the dish picker (Upper / Middle / Lower, which the Dish and Autopilot controls follow) and its turntable. Controls opens
+just below the tray: Show, Dish, Autopilot and Light under tabs, one at a time, then Detail. The dye kit, the bottles
+the autopilot pours from, is at the top of Autopilot; your own drops use the bottles in the tray. It all fits without
 scrolling in windows 800 px tall or more (in shorter ones the panel scrolls, or close Keys). On a phone the buttons go along the top and the tray along the bottom, with
 the EQ on it while music plays. Controls and its list of keys start open; with Controls open, the tray stays in view
 (H hides everything). Only failures pop up over the projection (a file that won't play, a graphics reset); the tools,

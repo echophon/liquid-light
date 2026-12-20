@@ -10,7 +10,10 @@ LL.boot = (E) => {
   // Saves from before each dish had its own autopilot: the one pace goes to every dish (it used to run .25 even at 0).
   if ('energy' in saved) { for (const sd of LL.SIDES) if (!('autoPace' + sd in saved)) set['autoPace' + sd] = Math.min(1, (.25 + 1.7 * saved.energy) / 2.5) * (sd === 'Top' ? 1 : .67); delete set.energy; }
   for (const k of ['spinTop', 'spinMiddle', 'spinBottom']) set[k] = Math.max(-2, Math.min(2, +set[k] || 0));   // older saves went to 33 rpm
-  const pose = { tool: 'dye', dye: 'blue', dish: 'top' };
+  // Saves from before the show opened blank: start them the new way once, then keep whatever is chosen.
+  if (Object.keys(saved).length && !saved.scene) Object.assign(set, { layers: 1, auto: false });
+  const pose = { tool: 'dye', dye: 'blue', oil: 'clear', dish: 'top' };   // the bottle for water (dye), and the one for the oil
+  const bottle = () => pose.tool === 'oil' ? 'oil' : 'dye';
   let noteTimer, saveTimer;
   const note = (t, stuck) => { const n = $('note'); n.textContent = t; n.classList.toggle('stuck', !!stuck); n.classList.add('on'); clearTimeout(noteTimer); if (!stuck) noteTimer = setTimeout(() => n.classList.remove('on'), 1800); };
   const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} }, 300); };
@@ -21,8 +24,7 @@ LL.boot = (E) => {
   // Compute shaders make the top tier cheap enough to try first; automatic detail steps down if it can't hold 60.
   const fast = E.kind === 'webgpu' || /Apple M\d+ (Pro|Max|Ultra)|RTX|RX [6-9]\d{3}/.test(gpu);
   const tierOf = () => { const i = E.TIERS.findIndex((t) => t.name === set.detail); return i >= 0 ? i : small ? 3 : fast ? 0 : 1; };
-  E.start(tierOf()); S = LL.createShow(E, set); S.freshPlate();
-  for (let i = 0; i < 45; i++) { S.update(1 / 60); E.step(1 / 60, S.time, S.physics); }   // open on a plate already in motion
+  E.start(tierOf()); S = LL.createShow(E, set); S.freshPlate(0);   // open on a blank plate: clear water over the lamp
 
   /* ---------- tray ---------- */
   const TOOLS = [
@@ -37,22 +39,23 @@ LL.boot = (E) => {
   ];
   const css = (t) => `rgb(${t.map((v) => Math.round(255 * Math.pow(v, 1 / 2.2)))})`;
   $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" aria-label="${n}" aria-keyshortcuts="${i + 1}"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg><span>${n}</span></button>`).join('');
-  $('dyes').innerHTML = LL.DYES.map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}"><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" fill="${css(d.t)}"/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
+  // Each dye in its bottle; then clear oil, which only the Oil tool can pour.
+  $('dyes').innerHTML = [...LL.DYES, { id: 'clear', name: 'Clear oil', t: [0, 0, 0] }].map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}${d.glow ? ': glows under the Blacklight' : d.pearl ? ': shows the flow' : ''}"${d.glow ? ` class="glow" style="--c:${css(d.t)}"` : ''}><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" ${d.id === 'clear' ? 'fill="none" stroke="#8d837a" stroke-width="2"' : `fill="${d.pearl ? `url(#p-${d.id})` : css(d.t)}"`}/>${d.pearl ? `<defs><linearGradient id="p-${d.id}" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".35" stop-color="${css(d.t)}"/><stop offset=".6" stop-color="${css(d.t.map((v) => v * v * .3))}"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>` : ''}<path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
   let shownLayers = 0;
-  const USES_DYE = ['dye', 'spatter'];   // the oil and water are clear: all the colour is in the dye
+  const USES_DYE = ['dye', 'spatter', 'oil'];   // clear water has no colour of its own; oil can be tinted as it is poured
   const syncTray = () => {
     // Only the dishes on the lamp can be picked; with one there is nothing to pick.
     if (!E.dishes.includes(E[pose.dish])) pose.dish = 'top';
     for (const b of $('dish').querySelectorAll('button')) b.hidden = !E.dishes.includes(E[b.dataset.dish]);
     $('dish').hidden = E.dishes.length < 2; shownLayers = E.dishes.length;
-    for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) for (const b of $(box).querySelectorAll('button')) { const on = b.dataset[key] === pose[key]; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
-    $('dyes').classList.toggle('off', !USES_DYE.includes(pose.tool));
+    for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) for (const b of $(box).querySelectorAll('button')) { const on = b.dataset[key] === pose[key === 'dye' ? bottle() : key]; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
+    $('dyes').classList.toggle('off', !USES_DYE.includes(pose.tool)); $('dyes').querySelector('[data-dye=clear]').disabled = pose.tool !== 'oil';
     onDish();
   };
   let onDish = () => {}, eqInfo = () => {};   // the control panel (and the EQ's readout) follow the dish you are working on
   for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['dish', 'dish']]) {
-    $(box).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose[key] = b.dataset[key]; if (key === 'dye' && !USES_DYE.includes(pose.tool)) pose.tool = 'dye'; syncTray(); });
-    $(box).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$(box).querySelectorAll('button')], b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
+    $(box).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (key === 'dye') { if (!USES_DYE.includes(pose.tool)) pose.tool = 'dye'; pose[bottle()] = b.dataset.dye; } else pose[key] = b.dataset[key]; syncTray(); });
+    $(box).addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$(box).querySelectorAll('button')].filter((b) => !b.disabled && !b.hidden), b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
   }
   syncTray();
 
@@ -61,13 +64,13 @@ LL.boot = (E) => {
   // [key, label, min, max, step, format]. The Dish rows belong to the dish picked in the tabs (the one your tools reach).
   const GROUPS = [
     ['Show', [['size', 'Pour size', .05, 1, .01, pct], ['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)],
-      ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`], ['layers', 'Dishes', 1, 3, 1, (v) => ['One', 'Two', 'Three'][v - 1]]]],
+      ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`]]],
     ['Dish', [['spin', 'Turntable', -2, 2, .05, rpm], ['curve', 'Glass curve', 0, 1, .01, sag], ['heat', 'Lamp heat', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct],
       ['thick', 'Thickness', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct], ['dye', 'Dye strength', .2, 1.8, .01, pct], ['lens', 'Oil refraction', 0, 4, .01, pct]], true],
     // What the autopilot does to the same dish: how busy it is, how much oil it keeps, and how often it uses each tool.
     ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['autoOil', 'Oil level', 0, .9, .01, pct], ['autoDye', 'Dye', 0, 2, .05, often],
       ['autoWater', 'Water', 0, 2, .05, often], ['autoAlcohol', 'Alcohol', 0, 2, .05, often], ['autoStir', 'Stir', 0, 2, .05, often], ['autoSqueeze', 'Squeeze', 0, 2, .05, often], ['autoMusic', 'Music', 0, 1, .01, (v) => v < .01 ? 'Ignores it' : pct(v)]], true],
-    ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['feedback', 'Feedback', 0, 1, .01, pct],
+    ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['tablet', 'LED tablet', 0, 1, .01, pct], ['blacklight', 'Blacklight', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['newton', 'Newton’s rings', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['feedback', 'Feedback', 0, 1, .01, pct],
       ['zoom', 'Zoom', .9, 4, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Film grain', 0, 1, .01, pct], ['picSize', 'Picture size', .3, 1.6, .01, pct]]],
   ];
   const ROWS = GROUPS.flatMap(([, rows, own]) => rows.map((r) => [...r, !!own]));
@@ -77,6 +80,7 @@ LL.boot = (E) => {
   const TABBED = ['Show', 'Dish', 'Autopilot', 'Light']; let group = 'Dish';
   $('sliders').innerHTML = GROUPS.map(([n, rows, own]) => (n === TABBED[0] ? `<div class="head"><div id="groups" class="tabs wide" role="tablist" aria-label="Controls">${TABBED.map((g) => `<button role="tab" id="tab-${g}" data-group="${g}" aria-controls="g-${g}">${g}</button>`).join('')}</div></div>` : '')
     + `<section id="g-${n}"${TABBED.includes(n) ? ` role="tabpanel" aria-labelledby="tab-${n}"` : ''}><div class="head"><h2 id="h-${n}"${TABBED.includes(n) ? ' class="tabbed"' : ''}>${n}</h2>${n === 'Dish' ? `<div id="sides" class="tabs" role="tablist" aria-labelledby="h-${n}">${LL.SIDES.map((sd) => `<button role="tab" data-side="${sd}">${NAMES[sd]}</button>`).join('')}</div>` : ''}</div>`
+    + (n === 'Autopilot' ? '<label for="recipes" class="pick"><span>Dyes</span><select id="recipes"></select></label>' : '')   // the bottles it pours from, on every dish
     + rows.map(([k, l, a, b, st]) => `<label for="s-${k}"><span>${l}</span><input id="s-${k}" type="range" min="${a}" max="${b}" step="${st}"><output id="o-${k}"></output></label>`).join('')
     + '</section>').join('');
   $('recipes').innerHTML = LL.RECIPES.map((r) => `<option value="${r.name}">${r.name}</option>`).join('');
@@ -91,7 +95,7 @@ LL.boot = (E) => {
     for (const b of tabs.children) { b.hidden = !E.dishes.includes(E[b.dataset.side.toLowerCase()]); const on = b.dataset.side === side(); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
     for (const g of TABBED) { const on = g === group; $('g-' + g).hidden = !on; const b = $('tab-' + g); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
     $('recipes').value = set.recipe;
-    $('auto').setAttribute('aria-pressed', set.auto); $('detail').value = set.detail;
+    $('auto').setAttribute('aria-pressed', set.auto); $('detail').value = set.detail; $('layers').value = set.layers;
     eqInfo();
   };
   onDish = sync;
@@ -100,12 +104,15 @@ LL.boot = (E) => {
   $('groups').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); group = TABBED[(TABBED.indexOf(group) + d + TABBED.length) % TABBED.length]; sync(); $('tab-' + group).focus(); });
   $('sides').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; pose.dish = b.dataset.side.toLowerCase(); syncTray(); });
   $('sides').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const l = [...$('sides').children].filter((b) => !b.hidden), b = l[(l.indexOf(document.activeElement) + d + l.length) % l.length]; b.focus(); b.click(); });
-  $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; set.tablet = S.recipe().tablet; S.freshPlate(); sync(); save(); });
+  const kitLight = () => { const r = S.recipe(); set.tablet = r.tablet; set.blacklight = r.blacklight || 0; };   // a kit comes with its own light
+  $('recipes').addEventListener('change', (e) => { set.recipe = e.target.value; kitLight(); sync(); save(); });   // the plate stays: the autopilot's next drop has the new colours
+  // It lets go of the keyboard once picked: a focused list would take the number keys meant for the tools.
+  $('layers').addEventListener('change', (e) => { set.layers = +e.target.value; e.target.blur(); save(); });
   $('detail').addEventListener('change', (e) => { set.detail = e.target.value; E.setTier(tierOf()); save(); });
-  $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { recipe: set.recipe, tablet: S.recipe().tablet }); E.setTier(tierOf()); sync(); save(); });
+  $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { recipe: set.recipe }); kitLight(); E.setTier(tierOf()); sync(); save(); });
   const act = {
     auto() { set.auto = !set.auto; sync(); save(); },
-    fresh() { S.freshPlate(); }, drain() { S.drain(); },
+    fresh() { S.freshPlate(.45); }, drain() { S.drain(); },
     full() { const d = document; if (d.fullscreenElement) d.exitFullscreen(); else d.documentElement.requestFullscreen?.().catch(() => note('Full screen is blocked here')); },
     more() { const p = $('panel'); p.hidden = !p.hidden; $('more').setAttribute('aria-expanded', !p.hidden); },
   };
@@ -239,7 +246,7 @@ LL.boot = (E) => {
   /* ---------- hands on the dishes ---------- */
   const at = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   const mouse = [.5, .5]; let hover = false;
-  const begin = (id, tool, p) => S.user.set(id, { tool, dish: E[pose.dish], sx: p[0], sy: p[1], seed: Math.random() * 99, ink: LL.absorb(pose.dye, 1) });
+  const begin = (id, tool, p) => S.user.set(id, { tool, dish: E[pose.dish], sx: p[0], sy: p[1], seed: Math.random() * 99, ink: LL.absorb(pose.dye, 1), color: tool === 'oil' ? LL.absorb(pose.oil, LL.OIL_DYE) : undefined });
   const move = (id, p) => { const u = S.user.get(id); if (u) { u.sx = p[0]; u.sy = p[1]; } };
   stage.addEventListener('pointerdown', (e) => { if (e.button > 0) return; stage.setPointerCapture(e.pointerId); begin(e.pointerId, pose.tool, at(e)); });
   stage.addEventListener('pointermove', (e) => { const p = at(e); mouse[0] = p[0]; mouse[1] = p[1]; hover = e.pointerType !== 'touch'; move(e.pointerId, p); move('key', p); ring(e); });
@@ -381,6 +388,6 @@ LL.boot = (E) => {
     setTimeout(() => { if (t - lastLoss < 60000 && !location.search.includes('gl')) location.search = '?gl'; else location.reload(); }, 800);
   };
 
-  const h = self.claude?.hot; h?.snapshot?.(() => ({ set })); h?.ready?.((d) => { if (d?.set) { const r = set.recipe; Object.assign(set, d.set); E.setTier(tierOf()); if (set.recipe !== r) S.freshPlate(); sync(); } });
+  const h = self.claude?.hot; h?.snapshot?.(() => ({ set })); h?.ready?.((d) => { if (d?.set) { Object.assign(set, d.set); E.setTier(tierOf()); sync(); } });
   Object.assign(LL, { engine: E, show: S, settings: set, pose, stats: () => ({ fps: 1000 / avg, tier: E.TIERS[E.tier].name, gpu, engine: E.kind, top: E.top.coverage, middle: E.middle.coverage, bottom: E.bottom.coverage, exposure: E.exposure, luma: E.luma }) });
 };

@@ -6,8 +6,8 @@ struct Layer { a: vec4f, gap: vec4f, k: vec4f, m: vec4f, o: vec4f }
 // k: cone amplitude, dye scale, light gather, refraction      m: highlight, lit by the lamp, camera pass, wall style
 // o: where the moving glass has carried the dish's picture (xy), and the prism of its tipped liquid (zw)
 struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, lamp1: vec4f, lamp2: vec4f, fin: vec4f, rip: vec4f, L: array<Layer, 3>, pic: vec4f }
-// view: visible size xy, pan xy   opt: lens, dye, time, feedback   opt2: gain, 0, LED tablet, exposure
-// fin: grain, bloom, width, height   rip: Faraday ripple strength, wavenumber, phase   pic: picture half size xy, on
+// view: visible size xy, pan xy   opt: lens, dye, time, feedback   opt2: gain, blacklight, LED tablet, exposure
+// fin: grain, bloom, width, height   rip: Faraday ripple strength, wavenumber, phase, Newton's rings   pic: picture half size xy, on
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var<uniform> P: vec4f;            // which layer
 @group(0) @binding(2) var samp: sampler;
@@ -22,16 +22,41 @@ struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, lamp1: vec4f, lam
 @group(0) @binding(11) var prev: texture_2d<f32>;
 @group(0) @binding(12) var outTex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var tPic: texture_2d<f32>;
+@group(0) @binding(14) var tV: texture_2d<f32>;
 
 fn rot(a: f32) -> mat2x2f { let c = cos(a); let s = sin(a); return mat2x2f(c, s, -s, c); }
 fn unpackL(v: vec4f) -> vec4f { return vec4f(v.xy * 100.0, v.z * 10000.0, v.w); }
 // Where the glasses are pressed together there is less liquid to colour the light. cn: the speaker's push here.
-fn gapRatio(gl: vec4f, q: vec2f, cn: f32) -> f32 { return pow(max(0.08, gl.x + gl.y * dot(q, q) + dot(gl.zw, q) + cn) / (1.0 + gl.y * 0.12), 0.7); }
-fn density(pv: vec4f, W: vec3f, O0: vec3f, H: f32, e: f32, D: vec4f, gs: f32) -> vec3f {
+fn glassGap(gl: vec4f, q: vec2f, cn: f32) -> f32 { return max(0.08, gl.x + gl.y * dot(q, q) + dot(gl.zw, q) + cn); }
+fn gapRatio(gap: f32, curve: f32) -> f32 { return pow(gap / (1.0 + curve * 0.12), 0.7); }
+// Newton's rings: light bouncing between two glasses nearly touching cancels or adds up by colour, so each ring marks
+// one thickness of the gap. They show only where a hand or the speaker brings the glasses close.
+fn newton(gap: f32) -> vec3f { return 1.0 + 0.5 * g.rip.w * (1.0 - smoothstep(0.2, 0.75, gap)) * cos(2.0 * PI * (gap - 0.1) / (0.075 * vec3f(1.2, 1.0, 0.84))); }
+// Dye here: rgb absorbance, and in w how much glows (+) or is pearl (-).
+fn density(pv: vec4f, W: vec4f, O0: vec4f, H: f32, e: f32, D: vec4f, gs: f32) -> vec4f {
   let ph = smoothstep(0.5 - e, 0.5 + e, pv.r);
-  let dc = clamp(D.a, 0.0, 1.0); let O = mix(O0, D.rgb / max(D.a, 1e-4), dc * (1.0 - smoothstep(0.4, 0.6, pv.g)));
+  let dc = clamp(D.a, 0.0, 1.0); let O = mix(O0, vec4f(D.rgb / max(D.a, 1e-4), 0.0), dc * (1.0 - smoothstep(0.4, 0.6, pv.g)));
   let deep = H * H;   // pools are deepest in the middle, for oil and water alike
   return gs * mix(W * pv.b * (0.45 + 1.25 * (1.0 - H) * (1.0 - H)), O * (0.36 + 1.2 * max(deep, 0.35 * dc)) * mix(1.0, pv.b, 0.6), ph);
+}
+// A fluorescent dye gives off light of its own hue, most of it under the blacklight and a little under the white lamp.
+// The hue is what the dye would pass at a modest strength, so a dark core glows as brightly as its edge.
+fn glow(D: vec4f) -> vec3f {
+  return exp(-2.2 * D.rgb / max(max(D.r, max(D.g, D.b)), 1e-4)) * (1.0 - exp(-0.9 * max(D.w, 0.0))) * (0.1 + 1.5 * g.opt2.y);
+}
+// Pearl: flakes of mica lying in the liquid, which turn with it. Their tilt follows the folds the flow has drawn the
+// pearl into, and swings where the liquid shears, so a swirl shows as satin. Returns what the flakes do to the light.
+fn special(uv: vec2f, ph: f32) -> f32 { return mix(textureSampleLevel(tW, samp, uv, 0.0).a, textureSampleLevel(tO, samp, uv, 0.0).a, ph); }
+fn pearl(uv: vec2f, ph: f32, amt: f32, fr: mat2x2f) -> vec3f {
+  let e = 2.0 / f32(textureDimensions(tW).x); let h = 1.0 / f32(textureDimensions(tV).x);
+  let s = vec2f(special(uv + vec2f(e, 0.0), ph) - special(uv - vec2f(e, 0.0), ph), special(uv + vec2f(0.0, e), ph) - special(uv - vec2f(0.0, e), ph));
+  let vx = (textureSampleLevel(tV, samp, uv + vec2f(h, 0.0), 0.0).xy - textureSampleLevel(tV, samp, uv - vec2f(h, 0.0), 0.0).xy) / (2.0 * h);
+  let vy = (textureSampleLevel(tV, samp, uv + vec2f(0.0, h), 0.0).xy - textureSampleLevel(tV, samp, uv - vec2f(0.0, h), 0.0).xy) / (2.0 * h);
+  let st = vec2f(vx.x - vy.y, vy.x + vx.y);
+  let n = fr * (s / (length(s) + 0.008 + 0.012 * amt)) + 0.9 * st / (length(st) + 0.6);
+  let sheen = clamp(0.5 + 0.5 * dot(n, vec2f(0.55, 0.83)), 0.0, 1.0);
+  let lit = mix(vec3f(0.2, 0.2, 0.27), vec3f(1.35, 1.3, 1.2), sheen * sheen * (3.0 - 2.0 * sheen));
+  return mix(vec3f(1.0), lit, 1.0 - exp(-2.5 * amt));
 }
 // Light still reaching the lens after a surface of slope L.xy bends it, and where curvature focuses it.
 fn gather(L: vec4f, k: f32) -> f32 { let s = dot(L.xy, L.xy) * k * k; return 1.0 / (1.0 + s * 2.2) * clamp(1.0 - L.z * k * 0.0042, 0.35, 2.6); }
@@ -95,11 +120,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let S = mix(bspline(tPV, samp, uv), textureSampleLevel(tB1, samp, uv, 0.0), Y.a.z);   // out of focus below the camera's dish
     let uv2 = uv + L.xy * g.opt.x * Y.k.w * 0.2 * (1.0 - Y.a.z);   // .2 x the refraction factor: .00022 at the default
     let cn = Y.k.x * textureSampleLevel(tC, samp, uv, 0.0).r;
-    let D = density(S, textureSampleLevel(tW, samp, uv2, 0.0).rgb, textureSampleLevel(tO, samp, uv2, 0.0).rgb, L.w, Y.a.w, textureSampleLevel(tD, samp, uv2, 0.0), gapRatio(Y.gap, uv - 0.5, cn));
+    let gap = glassGap(Y.gap, uv - 0.5, cn);
+    let D = density(S, textureSampleLevel(tW, samp, uv2, 0.0), textureSampleLevel(tO, samp, uv2, 0.0), L.w, Y.a.w, textureSampleLevel(tD, samp, uv2, 0.0), gapRatio(gap, Y.gap.y)) * g.opt.y * Y.k.y;
     let gg = select(gather(L, g.opt.x * Y.k.z), mix(1.0, gather(L, g.opt.x * Y.k.z), 0.8), lit);
-    let t = exp(-D * g.opt.y * Y.k.y) * gg * (1.0 + select(0.25, 0.3, lit) * rp.z);
+    var t = exp(-D.rgb) * newton(gap) * gg * (1.0 + select(0.25, 0.3, lit) * rp.z);
     let n = normalize(vec3f(-(fr * L.xy) * 0.05, 1.0)); let sp = pow(max(dot(n, normalize(vec3f(0.32, 0.5, 1.0))), 0.0), 90.0);
-    c = mix(c, c * t + sp * Y.m.x * g.opt.x, in1);
+    if (D.w < -0.002) { t *= pearl(uv2, smoothstep(0.5 - Y.a.w, 0.5 + Y.a.w, S.r), -D.w, fr); }
+    c = mix(c, c * t + glow(D) + sp * Y.m.x * g.opt.x * (1.0 - 0.9 * g.opt2.y), in1);
   }
   if (Y.m.w < 0.5) { c *= 1.0 - 0.55 * ring * (0.5 + 0.5 * sin(w * 5.0)); c += ring * 0.035 * max(0.0, dot(rn, vec2f(0.5, 0.8))); }
   else { let wb = (length(q) / Y.a.y - R) / 0.009; c *= 1.0 - 0.6 * exp(-wb * wb); c += 0.03 * exp(-(wb + 0.8) * (wb + 0.8) * 3.0); }

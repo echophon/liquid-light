@@ -137,9 +137,9 @@ LL.createEngine = (canvas) => {
       draw('transport', liquid.w, {
         uS: liquid.r.tex[0], uW: liquid.r.tex[1], uO: liquid.r.tex[2], uVel: vel.r.t, uDiv: this.D.t, uDt: dt, uEvap: k.evap, uLinger: k.linger, uFade: this.fade || k.fade,
         uFine: k.fine ? 1 : 0, uBase: this.base, uPours: pours.length,
-        uPourP: pours.flatMap((p) => [p.x0, p.y0, p.x, p.y]), uPourQ: pours.flatMap((p) => [p.r, p.type, p.amount, p.seed]), uPourC: pours.flatMap((p) => p.color),
+        uPourP: pours.flatMap((p) => [p.x0, p.y0, p.x, p.y]), uPourQ: pours.flatMap((p) => [p.r, p.type, p.amount, p.seed]), uPourC: pours.flatMap((p) => [p.color[0], p.color[1], p.color[2], p.color[3] || 0]),
         uBlooms: blooms.length, uBA: blooms.flatMap((b) => [b.x, b.y, b.R0, b.R1]), uBB: blooms.flatMap((b) => [b.Rm, b.core, b.ring, b.seed]),
-        uBC: blooms.flatMap((b) => [...b.ink, b.amp]), uBD: blooms.flatMap((b) => [b.bead, 0, 0, 0]),
+        uBC: blooms.flatMap((b) => [b.ink[0], b.ink[1], b.ink[2], b.amp]), uBD: blooms.flatMap((b) => [b.bead, b.ink[3] || 0, 0, 0]),
       }); liquid.swap();
       // Sharpen writes to a spare texture, which then trades places with the phase attachment.
       for (let i = 0; i < 2; i++) {
@@ -181,7 +181,7 @@ LL.createEngine = (canvas) => {
     { name: 'Ultra', nv: 384, nd: 1536, px: 1600, fine: true }, { name: 'High', nv: 320, nd: 1280, px: 1300, fine: true },
     { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false }, { name: 'Lowest', nv: 128, nd: 512, px: 560, fine: false }];
   let label = 'WebGL 2'; { const x = gl.getExtension('WEBGL_debug_renderer_info'); if (x) label += ' · ' + (gl.getParameter(x.UNMASKED_RENDERER_WEBGL) || ''); }
-  const E = { gl, TIERS, tier: 1, exposure: 1.2, full, kind: 'webgl', gpu: label };
+  const E = { gl, TIERS, tier: 1, exposure: .5, full, kind: 'webgl', gpu: label };
   let scene, layerB, layerM, glow = [], frame = 0;
 
   const size = () => {
@@ -230,11 +230,11 @@ LL.createEngine = (canvas) => {
     frame++; for (const d of E.dishes) d.optics();
     const T = E.top, M = E.middle, B = E.bottom, view = E.view(v.zoom);
     const edge = Math.max(.04, Math.min(.5, .17 * T.nd * view[0] / T.scale / canvas.width));
-    const common = { uView: view, uPan: v.pan, uLens: v.lens, uDensity: v.density, uTime: time, uFeed: v.feedback, uGain: v.gain, uLamp: v.lamp.flat(), uTablet: v.tablet, uRip: v.ripple || [0, 0, 0, 0], uPrev: scene.r.t,
+    const common = { uView: view, uPan: v.pan, uLens: v.lens, uDensity: v.density, uTime: time, uFeed: v.feedback, uGain: v.gain, uBlack: v.blacklight || 0, uLamp: v.lamp.flat(), uTablet: v.tablet, uRip: v.ripple || [0, 0, 0, 0], uPrev: scene.r.t,
       // The sheet: its longer side is picSize across, in units of the upper dish (the lamp lies still under all three).
       uPic: (pic || noPic).t, uPicS: pic ? ((a, s) => [a >= 1 ? s : s * a, a >= 1 ? s / a : s, 1, 0])(pic.w / pic.h, .5 * (v.picSize ?? 1)) : [1, 1, 0, 0] };
     // Lower dish lit by the lamp, the middle one over that picture, the upper one over that, seen by the camera.
-    const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uBelow: under,
+    const paint = (d, out, under, a, k, m) => draw('composite', out, { ...common, uS: d.liquid.r.tex[0], uW: d.liquid.r.tex[1], uO: d.liquid.r.tex[2], uL: d.lens.t, uB1: d.b1.r.t, uCone: d.cone.t, uVel: d.vel.r.t, uBelow: under,
       uA: [d.angle, d.scale, ...a], uGap: [d.glass.h, d.curve ?? v.curve, ...d.glass.a], uK: [(d.speaker || ZERO12)[0], ...k], uM: m, uLook: d.look || [0, 0, 0, 0] });
     const n = E.dishes.length;   // alone, the upper dish is lit by the lamp itself
     // Each dish's own dye strength and oil refraction scale its dye, gather, refraction and highlight.
@@ -255,7 +255,8 @@ LL.createEngine = (canvas) => {
       if (d === 36) meter(scene.r.t, (a) => { let s = 0; for (let i = 0; i < 64; i++) s += Math.max(a[i * 4], a[i * 4 + 1], a[i * 4 + 2]); E.luma = s / 64; });
       else if (E.dishes.includes(dish)) meter(dish.b3.r.t, (a) => { let s = 0; for (let i = 0; i < 64; i++) s += a[i * 4]; dish.coverage = s / 64 / .739; });
     }
-    if (E.luma) { const want = Math.max(.4, Math.min(3, .76 / E.luma)); E.exposure += (want - E.exposure) * .02; }
+    if (E.luma) { let want = Math.max(.4, Math.min(3, .76 / E.luma)); want += (.5 - want) * (v.blacklight || 0);   // under the blacklight the dark stays dark
+      E.exposure += (want - E.exposure) * (E.metered ? .02 : 1); E.metered = true; }   // the first reading counts in full, so the show doesn't open on a flash
     pollMeters();
   };
   return E;

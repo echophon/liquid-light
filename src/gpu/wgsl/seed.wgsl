@@ -5,10 +5,10 @@ struct Seed { a: vec4f, w: array<vec4f, 3>, o: array<vec4f, 3> }   // a: seed, s
 @group(0) @binding(2) var wOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var oOut: texture_storage_2d<rgba16float, write>;
 
-fn pick(c: array<vec4f, 3>, t0: f32) -> vec3f {
+fn pick(c: array<vec4f, 3>, t0: f32) -> vec4f {   // w: glow (+) or pearl (-)
   let t = clamp(t0, 0.0, 1.0) * 2.0;
-  if (t < 1.0) { return mix(c[0].rgb, c[1].rgb, smoothstep(0.25, 0.75, t)); }
-  return mix(c[1].rgb, c[2].rgb, smoothstep(1.25, 1.75, t));
+  if (t < 1.0) { return mix(c[0], c[1], smoothstep(0.25, 0.75, t)); }
+  return mix(c[1], c[2], smoothstep(1.25, 1.75, t));
 }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -21,7 +21,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let area = smoothstep(-0.1, 0.25, noise3(p * 1.7 + 40.0));
   ph = max(ph, droplets(uv * sc * 5.0 + w * 2.0, sd, 0.5)); ph = max(ph, area * droplets(uv * sc * 11.0 + w * 3.0, sd + 1.0, 0.7));
   ph = min(ph, 1.0 - droplets(uv * sc * 6.0 + w * 1.5, sd + 3.0, 0.4)); ph = min(ph, 1.0 - area * droplets(uv * sc * 13.0 + w * 2.0, sd + 5.0, 0.7));
+  if (P.a.z <= 0.0) { ph = 0.0; }   // no oil at all: a blank plate, without the stray droplets
   textureStore(sOut, id.xy, vec4f(ph, 0.0, 1.0, 0.0));
-  textureStore(wOut, id.xy, vec4f(pick(P.w, 0.5 + a * 1.5) * clamp(0.95 + 3.2 * w.x, 0.2, 2.2), 1.0));
-  textureStore(oOut, id.xy, vec4f(pick(P.o, 0.5 + noise3(p * 1.1 + 20.0) * 1.5) * clamp(1.0 + 2.4 * w.y, 0.35, 2.0), 1.0));
+  textureStore(wOut, id.xy, pick(P.w, 0.5 + a * 1.5) * clamp(0.95 + 3.2 * w.x, 0.2, 2.2));
+  textureStore(oOut, id.xy, pick(P.o, 0.5 + noise3(p * 1.1 + 20.0) * 1.5) * clamp(1.0 + 2.4 * w.y, 0.35, 2.0));
 }

@@ -1,21 +1,33 @@
 // The performer: dye recipes, the hands that pour and squeeze, the glass, the beat, and the music.
 window.LL = window.LL || {};
 
-// Dyes are written as the colour white light becomes after passing through them, then kept as absorbance.
+// Dyes are written as the colour white light becomes after passing through them, then kept as absorbance. A thicker dose
+// keeps only the light it absorbs least, so some change hue: rose runs from pink to red, honey from gold to red.
+// glow: fluorescent, it gives off light of its own, most of it under the blacklight. pearl: mica that shows the flow.
+// The two share one channel in the liquid (glow adds to it, pearl takes away), so where they mix they cancel.
 LL.DYES = [
   { id: 'magenta', name: 'Magenta', t: [1, .035, .42] }, { id: 'crimson', name: 'Crimson', t: [.9, .015, .05] },
   { id: 'orange', name: 'Orange', t: [1, .3, .012] }, { id: 'yellow', name: 'Yellow', t: [1, .82, .03] },
   { id: 'green', name: 'Emerald', t: [.04, .78, .22] }, { id: 'cyan', name: 'Cyan', t: [.015, .74, .95] },
   { id: 'blue', name: 'Ultramarine', t: [.03, .1, .9] }, { id: 'violet', name: 'Violet', t: [.4, .04, .86] },
+  { id: 'rose', name: 'Rose', t: [.97, .3, .44] }, { id: 'honey', name: 'Honey', t: [.99, .72, .2] },
+  { id: 'lime', name: 'Lime', t: [.6, .95, .05] }, { id: 'teal', name: 'Teal', t: [.1, .9, .78] },
+  { id: 'plum', name: 'Plum', t: [.74, .1, .42] }, { id: 'smoke', name: 'Smoke', t: [.64, .62, .67] },
+  { id: 'neongreen', name: 'Neon green', t: [.5, 1, .12], glow: 1 }, { id: 'neonpink', name: 'Neon pink', t: [1, .28, .62], glow: 1 },
+  { id: 'neonblue', name: 'Neon blue', t: [.3, .62, 1], glow: 1 },
+  { id: 'silver', name: 'Silver pearl', t: [.88, .9, .94], pearl: 1 }, { id: 'gold', name: 'Gold pearl', t: [.97, .74, .3], pearl: 1 },
 ];
-LL.absorb = (id, amount = 1) => { const d = LL.DYES.find((x) => x.id === id); return d ? d.t.map((v) => -Math.log(v) * amount) : [.03, .02, .02]; };
+// Absorbance (rgb), then how much glows (+) or is pearl (-). An id that is no dye ('clear') leaves the liquid clear.
+LL.absorb = (id, amount = 1) => { const d = LL.DYES.find((x) => x.id === id); return d ? [...d.t.map((v) => -Math.log(v) * amount), ((d.glow || 0) - (d.pearl || 0)) * amount] : [0, 0, 0, 0]; };
+LL.OIL_DYE = .8;   // how strongly tinted oil is dyed: it lies thick, so it needs far less than a drop in water
 
 // The colour of one dye at unit strength, scaled so its strongest channel is 1: what a drop carries, per unit of dye.
-LL.ink = (id) => { const a = LL.absorb(id, 1), m = Math.max(...a); return a.map((v) => v / m); };
+LL.ink = (id) => { const a = LL.absorb(id, 1).slice(0, 3), m = Math.max(...a); return a.map((v) => v / m); };
 
 /* Everything starts clear: water and mineral oil under a white lamp. All the colour comes from a few drops of
    concentrated, water-soluble dye. A kit is the bottles the performer reaches for (upper, middle and lower dish),
-   and the lamp: a bulb (lamp[0]) and, for the LED tablet, two more colours. */
+   and the lamp: a bulb (lamp[0]) and, for the LED tablet, two more colours. Some kits also tint the oil (oils, for the
+   same three dishes; without it the oil is clear) or come with the blacklight on. */
 LL.RECIPES = [
   { name: 'Primaries', dyes: [['yellow', 'blue', 'cyan'], ['magenta', 'yellow'], ['cyan', 'orange']], lamp: [[.93, .97, 1], [1, .8, .7], [.8, .9, 1]], tablet: 0 },
   { name: 'Ballroom', dyes: [['magenta', 'crimson', 'yellow', 'violet'], ['yellow', 'orange'], ['magenta', 'violet']], lamp: [[1, .95, .84], [1, .62, .8], [1, .85, .45]], tablet: .1 },
@@ -23,6 +35,10 @@ LL.RECIPES = [
   { name: 'Ember', dyes: [['crimson', 'orange', 'yellow'], ['yellow', 'orange'], ['crimson', 'violet']], lamp: [[1, .92, .78], [1, .75, .45], [1, .6, .55]], tablet: .05 },
   { name: 'Acid garden', dyes: [['green', 'yellow', 'magenta'], ['yellow', 'cyan'], ['magenta', 'green']], lamp: [[1, .98, .9], [.8, 1, .55], [1, .7, .95]], tablet: .15 },
   { name: 'Ink', dyes: [['blue', 'violet'], ['blue'], ['violet']], lamp: [[1, .97, .92], [1, .9, .85], [.9, .95, 1]], tablet: 0 },
+  { name: 'Blue hour', dyes: [['violet', 'blue', 'magenta'], ['cyan', 'violet'], ['magenta', 'violet']], oils: [['orange', 'magenta', 'cyan'], ['rose', 'cyan'], ['blue', 'orange']], lamp: [[1, .95, .95], [.75, .7, 1], [1, .65, .75]], tablet: .1 },
+  { name: 'Stained glass', dyes: [['blue', 'teal', 'plum'], ['yellow', 'lime'], ['cyan', 'rose']], oils: [['crimson', 'yellow', 'orange'], ['green', 'blue'], ['honey', 'rose']], lamp: [[1, .97, .9], [1, .85, .6], [.8, .9, 1]], tablet: 0 },
+  { name: 'Blacklight', dyes: [['neongreen', 'neonpink', 'neonblue'], ['neonpink', 'violet'], ['neonblue', 'neongreen']], oils: [['clear', 'neonpink', 'neongreen'], ['clear'], ['neonblue', 'clear']], lamp: [[.93, .95, 1], [.7, .6, 1], [.5, .7, 1]], tablet: 0, blacklight: 1 },
+  { name: 'Mother of pearl', dyes: [['silver', 'rose', 'teal'], ['silver', 'honey'], ['gold', 'violet']], oils: [['gold', 'clear', 'silver'], ['clear'], ['rose', 'clear']], lamp: [[1, .97, .93], [1, .85, .9], [.8, .95, 1]], tablet: 0 },
 ];
 /* One drop of concentrated dye. mass: dye times area, so a drop mixed through a whole dish tints it to about 1
    (absorbance, strongest channel). A drop on water sinks and spreads as a dense disc with a lobed front: radius from
@@ -34,7 +50,7 @@ LL.DROP = { core: 30, ring: 3, r0: .008, tau: [1.4, 3.6], bead: .0075 };
 LL.dropMass = (R, core, ring) => Math.PI * R * R * (core * .16 + ring * 1.16);
 
 LL.DEFAULTS = {
-  recipe: 'Primaries', layers: 1, auto: true, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto', picSize: .85,
+  recipe: 'Primaries', layers: 1, auto: false, scene: 1, offset: 0, squeeze: .55, speaker: .6, brightness: 1, tablet: 0, blacklight: 0, newton: .5, feedback: 0, zoom: 1.2, size: .5, grain: .4, detail: 'auto', picSize: .85,
 };
 // What each dish has its own of: the key is the name and the dish, as in tensionTop or lensBottom.
 LL.SIDES = ['Top', 'Middle', 'Bottom'];
@@ -91,14 +107,15 @@ LL.createShow = (E, set) => {
   S.recipe = recipe;
   // The dye bottles the performer reaches for on each dish.
   const kit = (d) => recipe().dyes[Math.max(0, E.all.indexOf(d))];
-  const CLEAR = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const oilKit = (d) => recipe().oils?.[Math.max(0, E.all.indexOf(d))] || ['clear'];   // and what it tints that dish's oil with
+  const CLEAR = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   const SPIN = ['spinTop', 'spinMiddle', 'spinBottom'], CURVE = ['curveTop', 'curveMiddle', 'curveBottom'];
   const per = (d, k) => set[k + LL.SIDES[E.all.indexOf(d)]] ?? LL.PER_DISH[k];   // one dish's own setting
 
-  S.freshPlate = () => {
-    const r = recipe();
-    // Clear water and clear mineral oil: the colour comes later, a drop at a time.
-    E.all.forEach((d, i) => { d.seed({ seed: rnd(90), scale: [rnd(3, 4.4), rnd(2.4, 3.4), rnd(1.9, 2.6)][i], oil: .45, water: CLEAR, oils: CLEAR }); d.ink = null; });
+  // oil: how much of it, as pools and droplets; 0 is a blank plate of water.
+  S.freshPlate = (oil) => {
+    // Clear water, and oil as the kit has it (most leave it clear): the rest of the colour comes later, a drop at a time.
+    E.all.forEach((d, i) => { d.seed({ seed: rnd(90), scale: [rnd(3, 4.4), rnd(2.4, 3.4), rnd(1.9, 2.6)][i], oil, water: CLEAR, oils: CLEAR.map((_, j) => LL.absorb(oilKit(d)[j % oilKit(d).length], LL.OIL_DYE)) }); d.ink = null; });
     S.blooms = [];
     S.applyRecipe();
   };
@@ -145,11 +162,11 @@ LL.createShow = (E, set) => {
 
   /* ----- one continuous hand movement: pour, drop, spatter or stir ----- */
   const apply = (dish, tool, a, b, o) => {
-    const p = { x0: a[0], y0: a[1], x: b[0], y: b[1], r: o.r, seed: o.seed, color: o.color || [0, 0, 0], amount: 1, type: 0 };
+    const p = { x0: a[0], y0: a[1], x: b[0], y: b[1], r: o.r, seed: o.seed, color: o.color || [0, 0, 0, 0], amount: 1, type: 0 };
     const push = (rate, r = o.r * 1.1) => dish.presses.push({ x: b[0], y: b[1], r, rate });
     if (tool === 'dye') drop(dish, b[0], b[1], o.ink, o.size ?? 1);
     else if (tool === 'oil') {
-      p.type = 1; p.color = [0, 0, 0]; dish.pours.push(p); push(3.2);   // mineral oil: clear
+      p.type = 1; dish.pours.push(p); push(3.2);   // mineral oil: clear unless it comes tinted (o.color)
       if (Math.random() < .08) dish.sprays.push({ x: b[0], y: b[1], r: o.r * .8, n: 6 + rnd(10), kind: 1, rmin: .0009, rmax: .0022, rate: .12 });   // water caught under the pour
     } else if (tool === 'spatter') {
       // Dye flicked off a fingertip: a spray of small drops, thrown one way, each its own little bloom or bead.
@@ -207,7 +224,7 @@ LL.createShow = (E, set) => {
       every('dye' + s, 4, () => { if (want(d) > .05) dropper(d); }, tool('autoDye'));
       every('fleck' + s, 16, () => { if (want(d) > .2) apply(d, 'spatter', [.5, .5], [.5 + rnd(-.25, .25), .5 + rnd(-.25, .25)], { r: rnd(.02, .05), ink: ink(d) }); }, tool('autoDye'));
       // Oil comes faster the further the dish is below its level, and stops once it is there.
-      every('oil' + s, 3, () => { if (d.coverage < level + .1) hand(d, 'oil', { life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * (1 + Math.max(-.8, (level - d.coverage) * 8)));
+      every('oil' + s, 3, () => { if (d.coverage < level + .1) hand(d, 'oil', { color: LL.absorb(pick(oilKit(d)), LL.OIL_DYE), life: rnd(.2, .9), r: rnd(.018, .05), speed: rnd(.02, .25) }); }, q * (1 + Math.max(-.8, (level - d.coverage) * 8)));
       every('water' + s, 6, () => { if (d.coverage > level - .06) hand(d, 'water', { life: rnd(.2, .6), r: rnd(.015, .035), speed: rnd(.1, .4) }); }, tool('autoWater'));
       every('alcohol' + s, 16, () => { const n = 1 + (rnd(4) | 0), a = rnd(6.283), o = rnd(.3); for (let i = 0; i < n; i++) hand(d, 'alcohol', { wait: i * rnd(.12, .3), life: .05, r: rnd(.02, .045), x: .5 + Math.cos(a) * o + rnd(-.1, .1), y: .5 + Math.sin(a) * o + rnd(-.1, .1) }); }, tool('autoAlcohol'));
       // The performer's hands on the rim: a press, sometimes rolled around the edge (the wobble), now and then a lift,
@@ -484,7 +501,8 @@ LL.createShow = (E, set) => {
     });
 
     // Your own hands, one per pointer.
-    for (const u of S.user.values()) {
+    for (const [id, u] of S.user) {
+      if (u.gone) S.user.delete(id);
       const r = .012 + set.size * set.size * .085, to = E.toDish(u.dish, u.sx, u.sy, set.zoom, [0, 0]), from = u.last || to; u.last = to; u.age = (u.age || 0) + dt;
       const vx = (to[0] - from[0]) / dt, vy = (to[1] - from[1]) / dt; u.vx = (u.vx || 0) * .6 + vx * .4; u.vy = (u.vy || 0) * .6 + vy * .4;
       if (u.tool === 'squeeze') { /* a hand on the rim: handled with the glass, above */ }
@@ -496,7 +514,9 @@ LL.createShow = (E, set) => {
       else apply(u.dish, u.tool, from, to, { r: r * (u.tool === 'stir' ? 1.4 : Math.min(1, .45 + u.age * 1.2)), seed: u.seed, color: u.color, vx: u.vx, vy: u.vy });
     }
   };
-  S.letGo = (id) => S.user.delete(id);   // the glass lifts back by itself: that slow return is where the fingers grow
+  // The glass lifts back by itself: that slow return is where the fingers grow. A tap shorter than a frame still counts:
+  // a hand let go before the show has seen it stays for one update.
+  S.letGo = (id) => { const u = S.user.get(id); if (u && u.age === undefined) u.gone = true; else S.user.delete(id); };
 
   // The liquids of one dish: each has its own heat, tension and thickness.
   S.physics = (d = E.top) => {
@@ -509,7 +529,7 @@ LL.createShow = (E, set) => {
     };
   };
   S.optics = () => {
-    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, 0], zoom: set.zoom, pan: [0, 0], picSize: set.picSize, lens: 1, density: 1, dishes: E.all.map((d) => ({ lens: per(d, 'lens'), dye: per(d, 'dye') })), feedback: set.feedback * .93, gain: 1.5, lamp: r.lamp, tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32, curve: LL.GLASS.curve };
+    const r = recipe(), K = S.spk; return { ripple: [K.ripple * set.speaker * LL.SPEAKER.ripple, 2 * Math.PI / (.036 * Math.pow(50 / Math.max(20, K.pitch), 2 / 3)), K.rphase, set.newton], zoom: set.zoom, pan: [0, 0], picSize: set.picSize, lens: 1, density: 1, dishes: E.all.map((d) => ({ lens: per(d, 'lens'), dye: per(d, 'dye') })), feedback: set.feedback * .93, gain: 1.5, blacklight: set.blacklight, lamp: r.lamp.map((c) => c.map((v, j) => v + ([.03, .01, .1][j] - v) * set.blacklight)), tablet: set.tablet, brightness: set.brightness * (1 + S.levels.bass * .1), grain: set.grain * .09, bloom: .32 * (1 + set.blacklight), curve: LL.GLASS.curve };
   };
   return S;
 };

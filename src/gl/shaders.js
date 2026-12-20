@@ -74,9 +74,9 @@ out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p;
 
   // Fill a dish: marbled dye in both liquids, oil blobs and a scatter of droplets.
   S.seed = HEAD + NOISE + `
-uniform float uSeed,uScale,uOil; uniform vec3 uW[3],uO[3];
+uniform float uSeed,uScale,uOil; uniform vec4 uW[3],uO[3];   // w: glow (+) or pearl (-)
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oW; layout(location=2) out vec4 oO;
-vec3 pick(vec3 c[3],float t){ t=clamp(t,0.,1.)*2.; return t<1.?mix(c[0],c[1],smoothstep(.25,.75,t)):mix(c[1],c[2],smoothstep(1.25,1.75,t)); }
+vec4 pick(vec4 c[3],float t){ t=clamp(t,0.,1.)*2.; return t<1.?mix(c[0],c[1],smoothstep(.25,.75,t)):mix(c[1],c[2],smoothstep(1.25,1.75,t)); }
 void main(){
   vec3 p=vec3((vUv-.5)*uScale,uSeed*9.7);
   vec2 w=vec2(fbm(p+3.1),fbm(p+vec3(8.2,1.3,4.)));
@@ -85,10 +85,10 @@ void main(){
   float area=smoothstep(-.1,.25,noise3(p*1.7+40.));  // droplets gather in colonies
   ph=max(ph,droplets(vUv*uScale*5.+w*2.,uSeed,.5)); ph=max(ph,area*droplets(vUv*uScale*11.+w*3.,uSeed+1.,.7));
   ph=min(ph,1.-droplets(vUv*uScale*6.+w*1.5,uSeed+3.,.4)); ph=min(ph,1.-area*droplets(vUv*uScale*13.+w*2.,uSeed+5.,.7));
-  if(solid(vUv)) ph=0.;
+  if(solid(vUv)||uOil<=0.) ph=0.;  // no oil at all: a blank plate, without the stray droplets
   oS=vec4(ph,0.,1.,0.);
-  oW=vec4(pick(uW,.5+a*1.5)*clamp(.95+3.2*w.x,.2,2.2),1.);
-  oO=vec4(pick(uO,.5+noise3(p*1.1+20.)*1.5)*clamp(1.+2.4*w.y,.35,2.),1.);
+  oW=pick(uW,.5+a*1.5)*clamp(.95+3.2*w.x,.2,2.2);
+  oO=pick(uO,.5+noise3(p*1.1+20.)*1.5)*clamp(1.+2.4*w.y,.35,2.);
 }`;
 
   // Phase, alcohol and film thickness brought down to the velocity grid and smoothed.
@@ -213,16 +213,16 @@ void main(){ if(solid(vUv)){ o=vec4(0); return; } ivec2 i=ivec2(gl_FragCoord.xy)
   // Carry everything on the flow, then apply whatever is being poured right now.
   S.transport = HEAD + NOISE + CUBIC + `
 uniform sampler2D uS,uW,uO,uVel,uDiv; uniform float uDt,uEvap,uLinger,uFade; uniform bool uFine; uniform vec3 uBase;
-uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec3 uPourC[12];
+uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec4 uPourC[12];   // a dye: absorbance, and in w how much glows (+) or is pearl (-)
 // Drops of dye spreading. A: centre xy, last front, this front   B: final radius, core and ring dye, seed
-// C: ink, lobes   D: bead radius on the first frame (else 0)
+// C: ink, lobes   D: bead radius on the first frame (else 0), glow or pearl
 uniform int uBlooms; uniform vec4 uBA[24],uBB[24],uBC[24],uBD[24];
 layout(location=0) out vec4 oS; layout(location=1) out vec4 oW; layout(location=2) out vec4 oO;
 // The one-texel checkerboard, which interpolation never damps in still liquid. The stencil must be
 // symmetric: its response lies in [0,1] for every wave, so subtracting part of it can never amplify.
-vec3 checker(sampler2D t,vec2 uv){
+vec4 checker(sampler2D t,vec2 uv){
   vec2 sz=vec2(textureSize(t,0)), p=uv*sz-.5, n=floor(p+.5), d=p-n; ivec2 i=ivec2(n), m=ivec2(sz)-1;
-  #define K(x,y) texelFetch(t,clamp(i+ivec2(x,y),ivec2(0),m),0).rgb
+  #define K(x,y) texelFetch(t,clamp(i+ivec2(x,y),ivec2(0),m),0)
   return .5*cos(3.14159*d.x)*cos(3.14159*d.y)*(4.*K(0,0)-2.*(K(1,0)+K(-1,0)+K(0,1)+K(0,-1))+K(1,1)+K(-1,1)+K(1,-1)+K(-1,-1))/16.;
 }
 float seg(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/(dot(d,d)+1e-9),0.,1.)); }
@@ -230,37 +230,37 @@ void main(){
   vec2 v=texture(uVel,vUv).xy; v=bspline(uVel,vUv-.5*uDt*v).xy; vec2 b=vUv-uDt*v;
   vec4 S,W,O;
   if(uFine){ S=catrom(uS,b); W=catrom(uW,b); O=catrom(uO,b); } else { S=texture(uS,b); W=texture(uW,b); O=texture(uO,b); }
-  if(uFine){ W.rgb-=checker(uW,b); O.rgb-=checker(uO,b); }
+  if(uFine){ W-=checker(uW,b); O-=checker(uO,b); }
   // Each dye lives in one liquid. Carry its colour a little way past the edge, so an edge that moves uncovers its own dye.
-  { vec2 e=2./vec2(textureSize(uS,0)); vec4 o=vec4(0), w=vec4(0);
+  { vec2 e=2./vec2(textureSize(uS,0)); vec4 o=vec4(0), w=vec4(0); float on=0., wn=0.;
     for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; float p=texture(uS,q).r;
-      o+=vec4(texture(uO,q).rgb,1.)*p*p; w+=vec4(texture(uW,q).rgb,1.)*(1.-p)*(1.-p); }
+      o+=texture(uO,q)*p*p; on+=p*p; w+=texture(uW,q)*(1.-p)*(1.-p); wn+=(1.-p)*(1.-p); }
     float p=clamp(S.r,0.,1.);
     // Dye diffuses, slowly, through the water and never into the oil: about three texels in ten seconds at the top detail.
-    { vec3 lap=vec3(0); for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; lap+=(texture(uW,q).rgb-W.rgb)*clamp((1.-texture(uS,q).r)*(1.-p),0.,1.); }
-      float N=float(textureSize(uS,0).x); W.rgb+=lap*min(.2,2e-6*uDt*N*N/4.); }
-    if(o.a>.02) O.rgb=mix(O.rgb,o.rgb/o.a,.7*(1.-p)); if(w.a>.02) W.rgb=mix(W.rgb,w.rgb/w.a,.7*p); }
-  W.rgb=clamp(W.rgb,0.,64.); O.rgb=clamp(O.rgb,0.,14.);
+    { vec4 lap=vec4(0); for(int i=0;i<4;i++){ vec2 q=b+(i<2?vec2(float(i*2-1),0):vec2(0,float(i*2-5)))*e; lap+=(texture(uW,q)-W)*clamp((1.-texture(uS,q).r)*(1.-p),0.,1.); }
+      float N=float(textureSize(uS,0).x); W+=lap*min(.2,2e-6*uDt*N*N/4.); }
+    if(on>.02) O=mix(O,o/on,.7*(1.-p)); if(wn>.02) W=mix(W,w/wn,.7*p); }
+  W=clamp(W,vec4(0,0,0,-64),vec4(64)); O=clamp(O,vec4(0,0,0,-14),vec4(14));
   float s=texture(uDiv,vUv).g;
   S.b=clamp(S.b*exp(-s*uDt*.8),.12,2.6); S.b+=(1.-S.b)*(1.-exp(-uDt*.55));
   // Alcohol on the surface spreads and is gone within a second or so. Most of it dissolves into the water underneath
   // (very little into oil) and stays there, slack and local, for tens of seconds: S.a. Lamp heat drives it off sooner.
   { float gone=S.g*(1.-exp(-uDt*uEvap)); S.g-=gone; S.a=min(1.5,S.a*exp(-uDt*uLinger)+2.6*gone*(1.-.7*clamp(S.r,0.,1.))); }
-  W.rgb=mix(uBase,W.rgb,exp(-uDt*uFade));
+  W=mix(vec4(uBase,0),W,exp(-uDt*uFade));
   for(int i=0;i<uPours;i++){
     vec4 P=uPourP[i],Q=uPourQ[i]; float r=Q.x; int ty=int(Q.y+.5);
     float d=seg(vUv,P.xy,P.zw); if(d>r*2.2) continue;
     vec2 k=(vUv-P.zw)/r; float nz=noise3(vec3(vUv/r*1.3,Q.w))+.5*noise3(vec3(vUv/r*3.1,Q.w+4.));
     float edge=d/r+nz*.38;
-    if(ty==0){ float m=Q.z*(1.-smoothstep(.25,1.15,edge)); W.rgb=mix(W.rgb,uPourC[i],m); O.rgb=mix(O.rgb,uPourC[i],m*.6); }
-    else if(ty==1){ float m=1.-smoothstep(.86,1.,edge); S.r=mix(S.r,1.,m); O.rgb=mix(O.rgb,uPourC[i],m*Q.z); }
+    if(ty==0){ float m=Q.z*(1.-smoothstep(.25,1.15,edge)); W=mix(W,uPourC[i],m); O=mix(O,uPourC[i],m*.6); }
+    else if(ty==1){ float m=1.-smoothstep(.86,1.,edge); S.r=mix(S.r,1.,m); O=mix(O,uPourC[i],m*Q.z); }
     else if(ty==2){ float m=Q.z*(1.-smoothstep(.2,1.1,edge)); S.g=max(S.g,m*(.75+nz)); }
-    else if(ty==3){ float m=1.-smoothstep(.86,1.,edge); S.r=mix(S.r,0.,m); W.rgb=mix(W.rgb,uPourC[i],m*Q.z); S.a*=1.-.6*m; }   // water pushes oil aside cleanly
+    else if(ty==3){ float m=1.-smoothstep(.86,1.,edge); S.r=mix(S.r,0.,m); W=mix(W,uPourC[i],m*Q.z); S.a*=1.-.6*m; }   // water pushes oil aside cleanly
     else if(ty==5){   // mist: clear water drops, denser toward the middle. On oil each sinks in as a bead; on water it lands as
       // a spot of clear water that the dye then closes over
       float N=float(textureSize(uS,0).x), sc=1./max(r/3.,48./N); vec4 D=droplet(vUv*sc,Q.w,.45); vec2 c=D.xy/sc;
       if(D.w>0.&&length(c-P.zw)<r*(.35+.65*hash1(c*311.+Q.w))){
-        if(texture(uS,c).r>.6){ S.r=min(S.r,1.-D.w); W.rgb=mix(W.rgb,vec3(0),D.w); } else { W.rgb=mix(W.rgb,vec3(0),.8*D.w); S.a*=1.-.3*D.w; }
+        if(texture(uS,c).r>.6){ S.r=min(S.r,1.-D.w); W=mix(W,vec4(0),D.w); } else { W=mix(W,vec4(0),.8*D.w); S.a*=1.-.3*D.w; }
       }
     }
     else {   // each droplet decides once: oil in open water, a water bubble deep inside oil, nothing near an edge
@@ -268,19 +268,19 @@ void main(){
       if(D.w>0.&&seg(c,P.xy,P.zw)<r){
         float a=texture(uS,c).r, lo=a, hi=a;
         for(int j=0;j<8;j++){ float t=float(j)*.7854, v=texture(uS,c+w*vec2(cos(t),sin(t))).r; lo=min(lo,v); hi=max(hi,v); }
-        if(hi<.2){ S.r=max(S.r,D.w); O.rgb=mix(O.rgb,uPourC[i],smoothstep(0.,.2,D.w)); } else if(lo>.8) S.r=min(S.r,1.-D.w);
+        if(hi<.2){ S.r=max(S.r,D.w); O=mix(O,uPourC[i],smoothstep(0.,.2,D.w)); } else if(lo>.8) S.r=min(S.r,1.-D.w);
       } }
   }
   // Drops of dye: each bloom adds what its front passed over since the last frame (see LL.DROP in show.js).
   float N=float(textureSize(uS,0).x);
   for(int k=0;k<uBlooms;k++){
-    vec4 A=uBA[k],B=uBB[k],C=uBC[k]; vec2 c=A.xy, z=vUv-c; float r=length(z), Rm=B.x;
+    vec4 A=uBA[k],B=uBB[k],C=uBC[k], ink=vec4(C.rgb,uBD[k].y); vec2 c=A.xy, z=vUv-c; float r=length(z), Rm=B.x;
     if(r>max(A.w,Rm)*1.6+4./N) continue;
     if(uBD[k].x>0.){   // landing on oil, the drop sinks into it: a round pool of dyed water, dark all through
       // Never smaller than the edge sharpener keeps (it melts anything curved tighter than ~5 texels), or a small drop
       // and all its dye would melt away. Near an edge the pool simply joins the water beside it.
       float bead=max(uBD[k].x,8./N);
-      if(texture(uS,c).r>.5){ float m=1.-smoothstep(.86,1.,r/bead); S.r=mix(S.r,0.,m); W.rgb=mix(W.rgb,C.rgb*B.y,m); }
+      if(texture(uS,c).r>.5){ float m=1.-smoothstep(.86,1.,r/bead); S.r=mix(S.r,0.,m); W=mix(W,ink*B.y,m); }
     }
     vec2 dir=z/max(r,1e-6); float rho0=r/Rm;
     float re=r/(1.+C.w*(noise3(vec3(dir*2.5,B.w))+.5*noise3(vec3(dir*6.,B.w+3.)))*1.4*smoothstep(0.,.35,rho0)), w=max(2./N,.1*Rm);
@@ -288,9 +288,9 @@ void main(){
     float block=S.r; for(int j=1;j<5;j++) block=max(block,texture(uS,mix(c,vUv,float(j)*.2)).r);   // not across oil
     float rho=re/Rm, D=B.y*(1.-smoothstep(.3,.5,rho))+B.z*(1.+.8*exp(-pow((rho-.93)/.06,2.)));
     D*=(1.-smoothstep(.97,1.03,rho))*(.85+.3*noise3(vec3(vUv/Rm*5.,B.w+7.)));
-    W.rgb+=C.rgb*D*ds*(1.-smoothstep(.45,.7,block));
+    W+=ink*D*ds*(1.-smoothstep(.45,.7,block));
   }
-  W.rgb=min(W.rgb,vec3(64.));
+  W=clamp(W,vec4(0,0,0,-64),vec4(64));
   if(solid(vUv)) S=vec4(0,0,1,0);
   oS=S; oW=W; oO=O;
 }`;
@@ -342,16 +342,28 @@ void main(){ float e=1.5/uN; float c=H(vUv),l=H(vUv-vec2(e,0)),r=H(vUv+vec2(e,0)
   // One dish at a time, walked back from the lens (see composite.wgsl): the lower dish lit by the lamp, the middle one
   // over that picture, the upper one over that. Each bends its lookup into the picture of the layer below.
   S.composite = HEAD + CUBIC + `
-uniform sampler2D uS,uW,uO,uL,uB1,uCone,uBelow,uPrev;
+uniform sampler2D uS,uW,uO,uL,uB1,uCone,uBelow,uPrev,uVel; uniform float uBlack;   // uBlack: the blacklight; uRip.w: Newton's rings
 uniform vec2 uView,uPan; uniform float uLens,uDensity,uTime,uFeed,uGain; uniform vec3 uLamp[3]; uniform float uTablet; uniform vec4 uRip;
 uniform sampler2D uPic; uniform vec4 uPicS; uniform vec4 uLook;   // a picture on the lamp: half size xy, on
 // uA: angle, scale, out-of-focus mix, edge   uGap: gap, curvature, slope xy   uK: cone, dye, gather, refraction
 // uM: highlight, lit by the lamp, camera pass, wall style
 uniform vec4 uA,uGap,uK,uM; out vec4 o;
-float gapR(vec4 g,vec2 q,float cn){ return pow(max(.08,g.x+g.y*dot(q,q)+dot(g.zw,q)+cn)/(1.+g.y*.12),.7); }
+float gapAt(vec4 g,vec2 q,float cn){ return max(.08,g.x+g.y*dot(q,q)+dot(g.zw,q)+cn); }
+// Newton's rings, fluorescent dye and pearl: see composite.wgsl.
+vec3 newton(float gap){ return 1.+.5*uRip.w*(1.-smoothstep(.2,.75,gap))*cos(6.28319*(gap-.1)/(.075*vec3(1.2,1.,.84))); }
+vec3 glow(vec4 D){ return exp(-2.2*D.rgb/max(max(D.r,max(D.g,D.b)),1e-4))*(1.-exp(-.9*max(D.w,0.)))*(.1+1.5*uBlack); }
+float special(vec2 p,float ph){ return mix(texture(uW,p).a,texture(uO,p).a,ph); }
+vec3 pearl(vec2 p,float ph,float amt,mat2 fr){
+  vec2 e=vec2(2./float(textureSize(uW,0).x),0), h=vec2(1./float(textureSize(uVel,0).x),0);
+  vec2 s=vec2(special(p+e,ph)-special(p-e,ph),special(p+e.yx,ph)-special(p-e.yx,ph));
+  vec2 vx=(texture(uVel,p+h).xy-texture(uVel,p-h).xy)/(2.*h.x), vy=(texture(uVel,p+h.yx).xy-texture(uVel,p-h.yx).xy)/(2.*h.x), st=vec2(vx.x-vy.y,vy.x+vx.y);
+  vec2 n=fr*(s/(length(s)+.008+.012*amt))+.9*st/(length(st)+.6);
+  float sheen=clamp(.5+.5*dot(n,vec2(.55,.83)),0.,1.);
+  return mix(vec3(1),mix(vec3(.2,.2,.27),vec3(1.35,1.3,1.2),sheen*sheen*(3.-2.*sheen)),1.-exp(-2.5*amt));
+}
 vec3 ripple(vec2 q){ if(uRip.x<.001) return vec3(0); vec3 s=vec3(0); for(int i=0;i<3;i++){ float a=float(i)*2.0944+.3; vec2 d=vec2(cos(a),sin(a)); float p=uRip.y*dot(d,q); s+=vec3(-d*sin(p),cos(p)); } return s*cos(uRip.z)*uRip.x/3.; }
 mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
-vec3 density(vec4 S,vec3 W,vec3 O,float H,float e,float gs){
+vec4 density(vec4 S,vec4 W,vec4 O,float H,float e,float gs){
   float ph=smoothstep(.5-e,.5+e,S.r);
   float deep=H*H;                                    // pools are deepest in the middle, for oil and water alike
   return gs*mix(W*S.b*(.45+1.25*(1.-H)*(1.-H)),O*(.36+1.2*deep)*mix(1.,S.b,.6),ph);
@@ -386,11 +398,13 @@ void main(){
   else c=vec3(under(q+bend*.93).r,under(q+bend).g,under(q+bend*1.09).b);
   if(in1>0.){
     vec4 S=mix(bspline(uS,uv),texture(uB1,uv),uA.z); vec2 uv2=uv+L.xy*uLens*uK.w*.2*(1.-uA.z);
-    vec3 D=density(S,texture(uW,uv2).rgb,texture(uO,uv2).rgb,L.w,uA.w,gapR(uGap,uv-.5,uK.x*texture(uCone,uv).r));
+    float gap=gapAt(uGap,uv-.5,uK.x*texture(uCone,uv).r);
+    vec4 D=density(S,texture(uW,uv2),texture(uO,uv2),L.w,uA.w,pow(gap/(1.+uGap.y*.12),.7))*uDensity*uK.y;
     float g=gather(L,uLens*uK.z); if(lit) g=mix(1.,g,.8);
-    vec3 t=exp(-D*uDensity*uK.y)*g*(1.+(lit?.3:.25)*rp.z);
+    vec3 t=exp(-D.rgb)*newton(gap)*g*(1.+(lit?.3:.25)*rp.z);
     vec3 n=normalize(vec3(-(fr*L.xy)*.05,1.)); float sp=pow(max(dot(n,normalize(vec3(.32,.5,1.))),0.),90.);
-    c=mix(c,c*t+sp*uM.x*uLens,in1);
+    if(D.w<-.002) t*=pearl(uv2,smoothstep(.5-uA.w,.5+uA.w,S.r),-D.w,fr);
+    c=mix(c,c*t+glow(D)+sp*uM.x*uLens*(1.-.9*uBlack),in1);
   }
   if(uM.w<.5){ c*=1.-.55*ring*(.5+.5*sin(w*5.)); c+=ring*.035*max(0.,dot(rn,vec2(.5,.8))); }
   else { float wb=(length(q)/uA.y-R)/.009; c*=1.-.6*exp(-wb*wb); c+=.03*exp(-(wb+.8)*(wb+.8)*3.); }

@@ -39,19 +39,19 @@
   <div id="tools" role="radiogroup" aria-label="Tool"></div>
   <div id="dyes" role="radiogroup" aria-label="Dye"></div>
   <div id="deck">
+    <select id="layers" aria-label="Dishes on the lamp"><option value="1">1 dish</option><option value="2">2 dishes</option><option value="3">3 dishes</option></select>
     <div id="dish" role="radiogroup" aria-label="Dish"><button data-dish="top" role="radio" aria-checked="true">Upper<span> dish</span></button><button data-dish="middle" role="radio" aria-checked="false">Middle<span> dish</span></button><button data-dish="bottom" role="radio" aria-checked="false">Lower<span> dish</span></button></div>
     <canvas id="platter" width="144" height="144" role="img" aria-label="Turntable. Drag to spin the chosen dish by hand."></canvas>
   </div>
 </footer>
 
 <aside id="panel" class="ui" aria-label="Controls">
-  <section><div class="head"><h2><label for="recipes">Dyes</label></h2><select id="recipes"></select></div></section>
   <input id="file" type="file" accept="audio/*" hidden><input id="picfile" type="file" accept="image/*" hidden>
   <div id="sliders"></div>
   <section class="foot">
     <div class="head"><h2><label for="detail">Detail</label></h2><select id="detail"></select><button id="reset" aria-label="Reset controls">Reset</button></div>
     <p id="fps"></p>
-    <details class="keys" open><summary>Keys</summary><p><kbd>1</kbd>–<kbd>8</kbd> tools, <kbd>T</kbd> switch dish (with more than one on the lamp), <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> save a print (a PNG of the projection), <kbd>R</kbd> record a video (an MP4 of the projection and the music; again to stop and save it), <kbd>H</kbd> hide everything. Scroll to zoom. Drop an image anywhere to lay it on the lamp.</p></details>
+    <details class="keys" open><summary>Keys</summary><p><kbd>1</kbd>–<kbd>8</kbd> tools, <kbd>T</kbd> switch dish, <kbd>[</kbd> <kbd>]</kbd> pour size, <kbd>Space</kbd> press the rim nearest the pointer, <kbd>P</kbd> save a print (PNG), <kbd>R</kbd> record a video (MP4), again to stop, <kbd>H</kbd> hide everything. Scroll to zoom. Drop an image anywhere to lay it on the lamp.</p></details>
   </section>
 </aside>
 </div>
