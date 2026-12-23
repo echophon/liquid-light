@@ -51,7 +51,7 @@ export async function createGPUEngine(canvas) {
       const max = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'max' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'max' } };
       P.drops = { key: 'drops', pipe: await device.createRenderPipelineAsync({ label: 'drops', layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: FMT, blend: max }, { format: FMT, blend: add }] }, primitive: { topology: 'triangle-list' } }) };
     })(),
-    (async () => { const m = await module('finish'); P.finish = { key: 'finish', pipe: await device.createRenderPipelineAsync({ label: 'finish', layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format }] } }) }; })(),
+    ...[['finish', format], ['finishSolo', FMT]].map(async ([key, format]) => { const m = await module('finish'); P[key] = { key, pipe: await device.createRenderPipelineAsync({ label: key, layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format }] } }) }; })
   ]);
   const err = await device.popErrorScope(); if (err) throw new Error('WebGPU pipeline: ' + err.message);
 
@@ -245,10 +245,12 @@ export async function createGPUEngine(canvas) {
     E.dishes.forEach((d, i) => d.step(pass, sp[i])); pass.end(); device.queue.submit([e.finish()]);
   };
 
+  // How much of the view the lit dish fills: 1 until the camera is far enough back to see past the glass.
+  const filled = ([a, b]) => { let s = 0; for (let i = 0; i < 64; i++) { const x = (i + .5) / 128 * a; s += Math.min(b / 2, x < .485 ? Math.sqrt(.485 * .485 - x * x) : 0); } return s / 32 / b; };
   E.render = (time, v) => {
     if (lost) return;
     frame++; const T = E.top, M = E.middle, B = E.bottom, w = canvas.width, h = canvas.height, view = E.view(v.zoom);
-    const edge = Math.max(.04, Math.min(.5, .17 * T.nd * view[0] / T.scale / w));
+    const edgeAt = (d, vw, scale = 1) => Math.max(.04, Math.min(.5, .17 * d.nd * vw[0] / scale / w)), edge = edgeAt(T, view, T.scale);
     gu.fill(0);
     gu.set([view[0], view[1], v.pan[0], v.pan[1], v.lens, v.density, time, v.feedback, v.gain, v.blacklight || 0, v.tablet, E.exposure * v.brightness], 0);
     gu.set([...v.lamp[0], 0, ...v.lamp[1], 0, ...v.lamp[2], 0], 12);
@@ -297,21 +299,46 @@ export async function createGPUEngine(canvas) {
     } else pass.end();
     const fp = e.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
     fp.setPipeline(P.finish.pipe); fp.setBindGroup(0, bind(P.finish, [G, samp, now, glowA, glowB])); fp.draw(3); fp.end();
+    if (E.solo) solo(e, time, v, layer, K, own, edgeAt);
     device.queue.submit([e.finish()]);
 
     if (meter) {
-      readBusy[slot] = true; readTurn = 1 - readTurn; const rb = reads[slot].b, nT = T.nd, nB = B.nd, nM = M.nd;
+      readBusy[slot] = true; readTurn = 1 - readTurn; const rb = reads[slot].b, nT = T.nd, nB = B.nd, nM = M.nd, lit = filled(view);
       rb.mapAsync(GPUMapMode.READ).then(() => {
         const a = new Uint32Array(rb.getMappedRange().slice(0)); rb.unmap(); readBusy[slot] = false;
         const disc = Math.PI * .485 * .485;
         if (T.nd === nT) T.coverage = a[0] / RSCALE[0] / (nT * nT * disc);
         if (B.nd === nB) B.coverage = a[1] / RSCALE[1] / (nB * nB * disc);
         if (M.nd === nM) M.coverage = a[3] / RSCALE[3] / (nM * nM * disc);
-        E.luma = a[2] / RSCALE[2] / (w * h);
+        E.luma = a[2] / RSCALE[2] / (w * h * lit);   // judged on the dish, not on the dark around it
       }).catch(() => { readBusy[slot] = false; });
     }
     if (E.luma) { let want = Math.max(.4, Math.min(3, .76 / E.luma)); want += (.5 - want) * (v.blacklight || 0);   // under the blacklight the dark stays dark
       E.exposure += (want - E.exposure) * (E.metered ? .02 : 1); E.metered = true; }   // the first reading counts in full, so the show doesn't open on a flash
+  };
+
+  /* ---------- each dish on a projector of its own ---------- */
+  // For mixing in other software. Stacked dishes filter one lamp's light, but separate projectors add up on the screen,
+  // so a dish on its own is not a cut-out of the picture above: it is drawn again, lit by its own lamp.
+  // E.solo: null, or { zoom, gels: [upper, middle, lower] }, each gel the rgb a coloured film lets through.
+  // The pictures come out in E.soloTex, in the order of E.all; a dish that is not on the lamp has none.
+  const soloU = [0, 1, 2].map(() => ubuf(96)); let soloScene = null, dark = null; E.solo = null; E.soloTex = [null, null, null];
+  E.soloView = () => E.view(E.solo?.zoom || 1);
+  const solo = (e, time, v, layer, K, own, edgeAt) => {
+    const w = canvas.width, h = canvas.height, view = E.soloView();
+    if (!soloScene || soloScene.w !== w || soloScene.h !== h) { destroy(soloScene, ...E.soloTex); soloScene = tex(w, h); dark = dark || tex(1, 1); E.soloTex = [null, null, null]; groups.clear(); }
+    E.all.forEach((d, i) => {
+      if (!E.dishes.includes(d)) { if (E.soloTex[i]) { destroy(E.soloTex[i]); E.soloTex[i] = null; groups.clear(); } return; }
+      const out = E.soloTex[i] = E.soloTex[i] || tex(w, h, GPUTextureUsage.RENDER_ATTACHMENT), u = gu.slice(), gel = E.solo.gels?.[i] || [1, 1, 1];
+      u.set([view[0], view[1], 0, 0], 0); u[7] = 0; u[11] = .5 * v.brightness;   // no trails, and a lamp that stays put: only a camera adjusts itself
+      v.lamp.forEach((c, k) => u.set(c.map((x, j) => x * gel[j]), 12 + k * 4));
+      u.set(layer(d, [0, edgeAt(d, view)], K(d, 1, .0085, .0011), [.05 * own(d).lens, 1, 1, 0]), 32 + i * 20); u[32 + i * 20 + 1] = 1;   // full size: nothing is stacked on it
+      device.queue.writeBuffer(soloU[i].b, 0, u);
+      const pass = e.beginComputePass();
+      run(pass, 'composite', [soloU[i], vec4([i]), samp, d.pv, d.W[d.cur], d.O[d.cur], d.lens, d.b1, d.dd, d.cone, dark, dark, soloScene, pic || noPic], wg(w), wg(h)); pass.end();
+      const fp = e.beginRenderPass({ colorAttachments: [{ view: out.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+      fp.setPipeline(P.finishSolo.pipe); fp.setBindGroup(0, bind(P.finishSolo, [soloU[i], samp, soloScene, dark, dark])); fp.draw(3); fp.end();
+    });
   };
 
   /* ---------- for tests and the stats overlay ---------- */

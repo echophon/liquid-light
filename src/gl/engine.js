@@ -34,12 +34,13 @@ LL.createEngine = (canvas) => {
   }
 
   /* ---------- textures ---------- */
+  // fmt: one format for every layer, or a list with one for each.
   const target = (w, h, fmt = HALF, count = 1, filter = gl.LINEAR) => {
     const tex = [], fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     for (let i = 0; i < count; i++) {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, fmt[0], w, h);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, (Array.isArray(fmt[0]) ? fmt[i] : fmt)[0], w, h);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0); tex.push(t);
@@ -50,6 +51,23 @@ LL.createEngine = (canvas) => {
   };
   const free = (o) => { if (!o) return; o.tex.forEach((t) => gl.deleteTexture(t)); gl.deleteFramebuffer(o.fb); };
   const pair = (...a) => ({ r: target(...a), w: target(...a), swap() { const t = this.r; this.r = this.w; this.w = t; } });
+
+  // The oil fraction wants 32-bit floats. A half float is finer near 0 (water) than near 1 (oil), so the sharpener's tiny
+  // moves were rounded away on the oil's side alone, and still oil slowly shrank. Where a 32-bit layer can't be filtered or
+  // drawn to (many phones), it stays a half float and the shaders round it at random instead, so the errors cancel.
+  const WIDE = [gl.RGBA32F, gl.RGBA, gl.FLOAT]; let PHASE = HALF;
+  if (full && gl.getExtension('OES_texture_float_linear')) {
+    const t = target(16, 16, [WIDE, HALF, HALF], 3); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) PHASE = WIDE; free(t);
+  }
+  const LIQUID = [PHASE, HALF, HALF], dice = () => PHASE === HALF ? Math.random() + .001 : 0;
+
+  // Step sizes for n Jacobi passes that together best remove every error between lo and hi (in units of the diagonal).
+  // Large and small steps alternate, so rounding never grows. A smoother only needs the half the coarser grid can't see.
+  const chebyshev = (n, lo, hi) => {
+    const a = Array.from({ length: n }, (_, k) => 1 / ((hi + lo) / 2 + (hi - lo) / 2 * Math.cos(Math.PI * (k + .5) / n))), out = [];
+    while (a.length) { out.push(a.shift()); if (a.length) out.push(a.pop()); } return out;
+  };
+  const SMOOTH2 = chebyshev(2, .5, 2), SMOOTH3 = chebyshev(3, .5, 2);
 
   /* ---------- draw ---------- */
   const draw = (name, out, uniforms) => {
@@ -81,7 +99,7 @@ LL.createEngine = (canvas) => {
     alloc(nv, nd) {
       const old = this.liquid; const oldV = this.vel;
       this.nv = nv; this.nd = nd;
-      this.liquid = pair(nd, nd, HALF, 3); this.vel = pair(nv, nv);
+      this.liquid = pair(nd, nd, LIQUID, 3); this.vel = pair(nv, nv);
       if (old) {   // quality change: carry the picture over
         for (let i = 0; i < 3; i++) {
           const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -92,18 +110,18 @@ LL.createEngine = (canvas) => {
         [old.r, old.w, oldV.r, oldV.w, this.sharp, this.C, this.D, this.b1.r, this.b1.w, this.b2.r, this.b2.w, this.b3.r, this.b3.w, this.lens].forEach(free);
         this.levels.forEach((l) => { free(l.p.r); free(l.p.w); if (l.own) free(l.d); });
       }
-      this.sharp = target(nd, nd); this.C = target(nv, nv); this.D = target(nv, nv); this.cone = this.cone || target(128, 128);
+      this.sharp = target(nd, nd, PHASE); this.C = target(nv, nv); this.D = target(nv, nv); this.cone = this.cone || target(128, 128);
       this.b1 = pair(nd >> 1, nd >> 1); this.b2 = pair(nd >> 2, nd >> 2); this.b3 = pair(nd >> 4, nd >> 4); this.lens = target(nd, nd);
       this.levels = [];
       for (let n = nv; n >= 12; n >>= 1) {
-        this.levels.push({ n, p: pair(n, n, PRES, 1, gl.NEAREST), d: n === nv ? this.D : target(n, n), own: n !== nv });
+        this.levels.push({ n, p: pair(n, n, PRES, 1, gl.NEAREST), d: n === nv ? this.D : target(n, n, PRES, 1, gl.NEAREST), own: n !== nv });
         if (n % 2) break;
       }
     }
     seed(o) {
       this.plate = o;
       draw('seed', this.liquid.r, { uSeed: o.seed, uScale: o.scale, uOil: o.oil, uW: o.water.flat(), uO: o.oils.flat() });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.vel.r.fb); gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const t of [this.vel.r, this.levels[0].p.r]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clear(gl.COLOR_BUFFER_BIT); }
     }
     step(dt, time, k) {
       const { nv, nd, liquid, vel } = this;
@@ -123,19 +141,20 @@ LL.createEngine = (canvas) => {
       }); vel.swap();
       draw('divergence', this.D, { uVel: vel.r.t, uC: this.C.t, uN: nv, uMarangoni: k.marangoni, uGlass: glass, uGlassA: glassA, uSpk: this.speaker || ZERO12, uCone: this.cone.t, uPresses: presses.length, uPress: presses.flatMap((p) => [p.x, p.y, p.r, p.rate]) });
 
-      // Pressure, coarse to fine: big slow motions settle on tiny grids, detail on the full one.
-      const L = this.levels;
-      for (let i = 1; i < L.length; i++) draw('down', L[i].d, { uT: L[i - 1].d.t });
-      for (let i = L.length - 1; i >= 0; i--) {
-        const l = L[i];
-        if (i === L.length - 1) { gl.bindFramebuffer(gl.FRAMEBUFFER, l.p.r.fb); gl.clear(gl.COLOR_BUFFER_BIT); }
-        else draw('prolong', l.p.r, { uP: L[i + 1].p.r.t });
-        const its = i === L.length - 1 ? 16 : TIERS[E.tier].light ? (i === 0 ? 6 : 5) : i === 0 ? 10 : 8;
-        for (let j = 0; j < its; j++) { draw('jacobi', l.p.w, { uP: l.p.r.t, uD: l.d.t, uN: l.n }); l.p.swap(); }
+      // Pressure: a multigrid V-cycle, starting from the last step's answer. Each level smooths, hands what is still wrong
+      // to the next coarser one, and adds the correction that comes back. What is left unsolved makes still blobs shrink.
+      const L = this.levels, light = TIERS[E.tier].light;
+      const smooth = (l, steps) => { for (const om of steps) { draw('jacobi', l.p.w, { uP: l.p.r.t, uD: l.d.t, uN: l.n, uOm: om }); l.p.swap(); } };
+      const some = light ? SMOOTH2 : SMOOTH3, z = L[L.length - 1];
+      for (let i = 0; i < L.length - 1; i++) {
+        smooth(L[i], some); draw('residual', L[i + 1].d, { uP: L[i].p.r.t, uD: L[i].d.t, uN: L[i].n });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, L[i + 1].p.r.fb); gl.clear(gl.COLOR_BUFFER_BIT);
       }
+      smooth(z, z.steps ||= chebyshev(16, 4.6 / (z.n * z.n), 2));
+      for (let i = L.length - 2; i >= 0; i--) { draw('prolong', L[i].p.w, { uP: L[i].p.r.t, uE: L[i + 1].p.r.t }); L[i].p.swap(); smooth(L[i], some); }
       draw('project', vel.w, { uP: L[0].p.r.t, uVel: vel.r.t, uN: nv }); vel.swap();
 
-      draw('transport', liquid.w, {
+      draw('transport', liquid.w, { uDice: dice(),
         uS: liquid.r.tex[0], uW: liquid.r.tex[1], uO: liquid.r.tex[2], uVel: vel.r.t, uDiv: this.D.t, uDt: dt, uEvap: k.evap, uLinger: k.linger, uFade: this.fade || k.fade,
         uFine: k.fine ? 1 : 0, uBase: this.base, uPours: pours.length,
         uPourP: pours.flatMap((p) => [p.x0, p.y0, p.x, p.y]), uPourQ: pours.flatMap((p) => [p.r, p.type, p.amount, p.seed]), uPourC: pours.flatMap((p) => [p.color[0], p.color[1], p.color[2], p.color[3] || 0]),
@@ -144,7 +163,7 @@ LL.createEngine = (canvas) => {
       }); liquid.swap();
       // Sharpen writes to a spare texture, which then trades places with the phase attachment.
       for (let i = 0; i < 2; i++) {
-        draw('sharpen', this.sharp, { uS: liquid.r.tex[0], uC: this.C.t, uBias: this.bias || 0 });
+        draw('sharpen', this.sharp, { uDice: dice(), uS: liquid.r.tex[0], uC: this.C.t, uBias: this.bias || 0 });
         const t = liquid.r.tex[0]; liquid.r.tex[0] = this.sharp.t; this.sharp.t = this.sharp.tex[0] = t;
         gl.bindFramebuffer(gl.FRAMEBUFFER, liquid.r.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, liquid.r.tex[0], 0); liquid.r.t = liquid.r.tex[0];
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.sharp.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
@@ -183,7 +202,7 @@ LL.createEngine = (canvas) => {
     { name: 'Medium', nv: 256, nd: 1024, px: 1000, fine: true }, { name: 'Low', nv: 192, nd: 768, px: 760, fine: false, light: true }, { name: 'Very low', nv: 128, nd: 512, px: 560, fine: false, light: true },
     { name: 'Lowest', nv: 96, nd: 384, px: 400, fine: false, light: true }];   // light: fewer passes for the pressure
   let label = 'WebGL 2'; { const x = gl.getExtension('WEBGL_debug_renderer_info'); if (x) label += ' · ' + (gl.getParameter(x.UNMASKED_RENDERER_WEBGL) || ''); }
-  const E = { gl, TIERS, tier: 1, exposure: .5, full, kind: 'webgl', gpu: label };
+  const E = { gl, TIERS, tier: 1, exposure: .5, full, kind: 'webgl', gpu: label + (PHASE === HALF ? ' · 16-bit oil' : '') };
   let scene, layerB, layerM, glow = [], frame = 0;
 
   const size = () => {

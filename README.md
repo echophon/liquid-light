@@ -286,6 +286,11 @@ Measured: the cone's fastest push lands about one frame after a kick in the musi
 
 - **The phase field is stored in 32-bit floats** (`float32-filterable`). In half floats the sharpener's tiny
   moves round away near pure oil but not near pure water, and drops leak away.
+- **In WebGL, still oil used to shrink by half in 27 seconds.** Three causes, largest first: the pressure was solved once
+  from coarse to fine and never corrected (now a V-cycle that starts from the last step's answer, with Jacobi passes at
+  Chebyshev step sizes); a filter after the projection smoothed the velocity across its own direction, which put some
+  inflow back (now each part is averaged along its own axis, as face fluxes would be); and half floats (now 32-bit, or
+  rounded at random on the bits where the card can't filter 32-bit textures). A still blob now keeps its area for a minute.
 - **No double-well term in the sharpener.** Added to that flux it is plain Allen-Cahn, which moves every edge
   by its curvature and dissolves small drops in seconds.
 - **Curvature flow is limited to the edge band and to tight curvature** (radius under about five texels). Inside a

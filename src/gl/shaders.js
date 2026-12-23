@@ -14,6 +14,17 @@ float drumMode(vec2 q,vec4 d,float psi){ float rho=length(q)/R; if(rho>=1.||d.z<
 float cone(vec2 q,vec4 s0,vec4 s1,vec4 s2){ return drumMode(q,s1,s0.z)+drumMode(q,s2,s0.z); }
 `;
 
+  // Where the oil can only be kept as a half float: round it up or down at random, as often as its fraction asks, so
+  // nothing is gained or lost over many frames. uDice: a new number each pass, or 0 where the oil is 32-bit.
+  const DICE = `
+uniform float uDice;
+float fit(float v){
+  if(uDice==0.) return v;
+  vec3 q=fract(vec3(gl_FragCoord.xyx)*.1031+uDice*vec3(.71,.37,.93)); q+=dot(q,q.yzx+33.33);
+  // On the bits, so the result is a half float exactly: some GPUs cut off what doesn't fit, always downward.
+  return uintBitsToFloat((floatBitsToUint(v)+uint(8191.*fract((q.x+q.y)*q.z)))&0xffffe000u);
+}
+`;
   const NOISE = `
 float hash1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec2 hash2(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
@@ -184,22 +195,36 @@ void main(){
   o=vec4(d-s,s,0,0);
 }`;
 
-  S.down = HEAD + `uniform sampler2D uT; out vec4 o; void main(){ o=texture(uT,vUv); }`;
-
-  // Screened Poisson: the small leak term lets squeezed liquid escape under the rim.
-  S.jacobi = HEAD + `
-uniform sampler2D uP,uD; uniform int uN; out vec4 o;
+  // Pressure: screened Poisson, where the small leak term lets squeezed liquid escape under the rim. Solved by multigrid
+  // V-cycles (see step() in engine.js). A wall cell passes nothing: it reads as the cell asking.
+  const CELL = `
+uniform sampler2D uP,uD; uniform int uN;
 float p(ivec2 i,float c){ if(i.x<0||i.y<0||i.x>=uN||i.y>=uN) return c; return solid((vec2(i)+.5)/float(uN))?c:texelFetch(uP,i,0).r; }
+float around(ivec2 i,float c){ return p(i+ivec2(1,0),c)+p(i-ivec2(1,0),c)+p(i+ivec2(0,1),c)+p(i-ivec2(0,1),c); }
+`;
+  // One pass toward the solution, over- or undershooting by uOm.
+  S.jacobi = HEAD + CELL + `
+uniform float uOm; out vec4 o;
 void main(){ ivec2 i=ivec2(gl_FragCoord.xy); if(solid(vUv)){ o=vec4(0); return; }
   float c=texelFetch(uP,i,0).r, h2=1./float(uN*uN);
-  float s=p(i+ivec2(1,0),c)+p(i-ivec2(1,0),c)+p(i+ivec2(0,1),c)+p(i-ivec2(0,1),c);
-  o=vec4((s-h2*texelFetch(uD,i,0).r)/(4.+4.*h2)); }`;
+  o=vec4(mix(c,(around(i,c)-h2*texelFetch(uD,i,0).r)/(4.+4.*h2),uOm)); }`;
 
+  // What is still wrong on the finer grid (uN), averaged onto this one.
+  S.residual = HEAD + CELL + `
+out vec4 o;
+void main(){ ivec2 b=2*ivec2(gl_FragCoord.xy); float s=0.;
+  for(int k=0;k<4;k++){ ivec2 i=b+ivec2(k&1,k>>1); if(solid((vec2(i)+.5)/float(uN))) continue;
+    float c=texelFetch(uP,i,0).r; s+=texelFetch(uD,i,0).r-(around(i,c)-4.*c)*float(uN*uN)+4.*c; }
+  o=vec4(.25*s); }`;
+
+  // The coarser grid's correction (uE), added on. Its wall cells hold nothing, so they don't count.
   S.prolong = HEAD + `
-uniform sampler2D uP; out vec4 o;
-void main(){ ivec2 n=textureSize(uP,0); vec2 x=vUv*vec2(n)-.5, f=fract(x); ivec2 i=ivec2(floor(x)), m=n-1;
-  #define T(a,b) texelFetch(uP,clamp(i+ivec2(a,b),ivec2(0),m),0).r
-  o=vec4(mix(mix(T(0,0),T(1,0),f.x),mix(T(0,1),T(1,1),f.x),f.y)); }`;
+uniform sampler2D uP,uE; out vec4 o;
+void main(){ if(solid(vUv)){ o=vec4(0); return; }
+  ivec2 n=textureSize(uE,0); vec2 x=vUv*vec2(n)-.5, f=fract(x); ivec2 i=ivec2(floor(x)); float s=0.,w=0.;
+  for(int k=0;k<4;k++){ ivec2 d=ivec2(k&1,k>>1), j=i+d; if(solid((vec2(j)+.5)/vec2(n))) continue;
+    float a=(d.x==1?f.x:1.-f.x)*(d.y==1?f.y:1.-f.y); s+=a*texelFetch(uE,j,0).r; w+=a; }
+  o=vec4(texelFetch(uP,ivec2(gl_FragCoord.xy),0).r+(w>.01?s/w:0.)); }`;
 
   S.project = HEAD + `
 uniform sampler2D uP,uVel; uniform int uN; out vec4 o;
@@ -207,15 +232,15 @@ float p(ivec2 i,float c){ return solid((vec2(i)+.5)/float(uN))?c:texelFetch(uP,c
 void main(){ if(solid(vUv)){ o=vec4(0); return; } ivec2 i=ivec2(gl_FragCoord.xy); float c=texelFetch(uP,i,0).r;
   vec2 g=vec2(p(i+ivec2(1,0),c)-p(i-ivec2(1,0),c),p(i+ivec2(0,1),c)-p(i-ivec2(0,1),c))*.5*float(uN);
   #define V(x,y) texelFetch(uVel,clamp(i+ivec2(x,y),ivec2(0),ivec2(uN-1)),0).xy
-  // Remove only the grid-scale ripple that a collocated pressure solve cannot see.
-  vec2 u=V(0,0), hf=(4.*u-2.*(V(1,0)+V(-1,0)+V(0,1)+V(0,-1))+V(1,1)+V(-1,1)+V(1,-1)+V(-1,-1))/16.;
-  hf+=(6.*u-2.*(V(1,0)+V(-1,0))+.5*(V(2,0)+V(-2,0))-2.*(V(0,1)+V(0,-1))+.5*(V(0,2)+V(0,-2))+u)/16.*.8;
-  u-=hf+g; vec2 q=vUv-.5; float r=length(q); vec2 n=q/max(r,1e-4);
+  // Each part of the velocity is averaged along its own direction, as if taken from the cell's faces. That hides the
+  // grid-scale ripple this solve cannot see; smoothing it any other way puts back a little inflow, and still oil shrinks.
+  vec2 u=vec2(.5*V(0,0).x+.25*(V(1,0).x+V(-1,0).x),.5*V(0,0).y+.25*(V(0,1).y+V(0,-1).y))-g;
+  vec2 q=vUv-.5; float r=length(q); vec2 n=q/max(r,1e-4);
   u-=n*max(dot(u,n),0.)*smoothstep(R-.02,R,r);
   o=vec4(u,0,0); }`;
 
   // Carry everything on the flow, then apply whatever is being poured right now.
-  S.transport = HEAD + NOISE + CUBIC + `
+  S.transport = HEAD + NOISE + CUBIC + DICE + `
 uniform sampler2D uS,uW,uO,uVel,uDiv; uniform float uDt,uEvap,uLinger,uFade; uniform bool uFine; uniform vec3 uBase;
 uniform int uPours; uniform vec4 uPourP[12],uPourQ[12]; uniform vec4 uPourC[12];   // a dye: absorbance, and in w how much glows
 // Drops of dye spreading. A: centre xy, last front, this front   B: final radius, core and ring dye, seed
@@ -296,12 +321,12 @@ void main(){
   }
   W=clamp(W,vec4(0),vec4(64));
   if(solid(vUv)) S=vec4(0,0,1,0);
-  oS=S; oW=W; oO=O;
+  oS=vec4(fit(max(S.r,0.)),S.gba); oW=W; oO=O;
 }`;
 
   // Conservative Allen-Cahn: keeps the oil edge about four texels wide and nearly conserves oil volume.
   // The .02 stops faint noise inside a pool from being sharpened into grit.
-  S.sharpen = HEAD + `
+  S.sharpen = HEAD + DICE + `
 uniform sampler2D uS,uC; uniform float uBias; out vec4 o;
 void main(){
   if(solid(vUv)){ o=vec4(0,0,1,0); return; }
@@ -324,7 +349,7 @@ void main(){
   float tang=xx+yy-(g.x*g.x*xx+2.*g.x*g.y*xy+g.y*g.y*yy)/g2, kap=abs(tang)/sqrt(g2);
   ph+=.09*tang*smoothstep(.18,.34,kap)*smoothstep(.12,.2,c.r*(1.-c.r));   // edge band only: inside a drop every level set is a tiny circle
   vec4 lap=L+Rr+D+U-4.*c;
-  o=vec4(clamp(ph,0.,1.),max(0.,c.g+.2*lap.g),c.b+.12*lap.b,max(0.,c.a+.05*lap.a));   // a: dissolved alcohol, spreading slowly
+  o=vec4(fit(clamp(ph,0.,1.)),max(0.,c.g+.2*lap.g),c.b+.12*lap.b,max(0.,c.a+.05*lap.a));   // a: dissolved alcohol, spreading slowly
 }`;
 
   S.blur = HEAD + `
