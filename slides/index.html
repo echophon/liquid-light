@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Liquid slides</title>
+<link rel="icon" href="data:,">
+<meta name="claude:search" content="A real-time liquid light show in the European style: drops of dyed water and rubbing alcohol sandwiched between flat glass slides, with sheets of cellophane or more glass between layers, then heated in a slide projector until the liquids move and boil. Make a slide on the bench, cover it, project it, and press, heat or cool the glass. Also known as liquid slides, heat slides or projector light show.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="stage" tabindex="0" aria-label="The projected slide. Press to drop liquid on it."></canvas>
+<div id="ring" aria-hidden="true"></div>
+<p id="note" role="status"></p>
+
+<!-- Everything you touch, in one column down the right. -->
+<p id="recdot" hidden aria-hidden="true"></p>
+<div id="side">
+<header class="ui">
+  <nav>
+    <button id="auto" aria-pressed="false" aria-keyshortcuts="A">Autopilot</button>
+    <button id="fresh" aria-keyshortcuts="N">New slide</button>
+    <button id="full" aria-keyshortcuts="F">Full screen</button>
+    <button id="more" aria-expanded="true" aria-controls="panel">Controls</button>
+  </nav>
+</header>
+
+<footer class="ui">
+  <div id="steps">
+    <button id="gel" aria-keyshortcuts="G" aria-label="Lay a sheet of cellophane over the drops">Cellophane</button><button id="sheet" aria-keyshortcuts="S" aria-label="Lay another glass over the drops">Glass</button><button id="cover" aria-keyshortcuts="C" aria-label="Lay the cover glass on">Cover</button><button id="lamp" aria-pressed="false" aria-keyshortcuts="L">Project</button>
+  </div>
+  <p id="hint" aria-live="polite"></p>
+  <div id="therm" role="meter" aria-label="Slide temperature" aria-valuemin="20" aria-valuemax="150" aria-valuenow="20"><i></i><span id="thermtext"></span></div>
+  <div id="tools" role="radiogroup" aria-label="Tool"></div>
+  <div id="dyes" role="radiogroup" aria-label="Dye"></div>
+  <div id="deck">
+    <div id="layer" role="radiogroup" aria-label="Layer the needle reaches"></div>
+    <button id="rec" aria-pressed="false" aria-keyshortcuts="R" aria-label="Record a video">Record</button>
+  </div>
+</footer>
+
+<input id="file" type="file" accept="audio/*" hidden>
+<aside id="panel" class="ui" aria-label="Controls">
+  <div id="sliders"></div>
+  <section class="foot">
+    <div class="head"><h2><label for="detail">Detail</label></h2><select id="detail"></select><button id="reset" aria-label="Reset controls">Reset</button></div>
+    <p id="fps"></p>
+    <details class="keys" open><summary>Keys</summary><p><kbd>1</kbd>–<kbd>6</kbd> tools, <kbd>G</kbd> cellophane, <kbd>S</kbd> glass, <kbd>C</kbd> cover, <kbd>L</kbd> project, <kbd>N</kbd> new slide, <kbd>[</kbd> <kbd>]</kbd> size, <kbd>Space</kbd> press the glass, <kbd>P</kbd> print, <kbd>R</kbd> record, <kbd>M</kbd> play a track, <kbd>H</kbd> hide. Scroll to zoom.</p></details>
+  </section>
+</aside>
+</div>
+
+<script src="src/music.js"></script>
+<script src="src/show.js"></script>
+<script src="src/ui.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
