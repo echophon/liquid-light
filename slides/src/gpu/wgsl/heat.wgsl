@@ -17,7 +17,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let uv = (vec2f(id.xy) + 0.5) / HN; let q = uv - 0.5; let c = T(i);
   let lap = (T(i + vec2i(1, 0)) + T(i - vec2i(1, 0)) + T(i + vec2i(0, 1)) + T(i - vec2i(0, 1)) - 4.0 * c) * HN * HN;
   let win = Q.b.zw; let edge = select(min(win.x - abs(q.x), win.y - abs(q.y)), win.x - length(q), Q.d.x > 0.5);
-  let lit = smoothstep(-0.008, 0.008, edge) * mix(1.0, 0.6 + 0.8 * exp(-dot(q, q) / 0.035), Q.c.z);
+  let ql = q - Q.d.zw;   // the lamp's hot spot, off the middle (and, the slide turning, going round it)
+  let lit = smoothstep(-0.008, 0.008, edge) * mix(1.0, 0.6 + 0.8 * exp(-dot(ql, ql) / 0.035), Q.c.z);
   var absorbed = Q.b.y; var water = 0.0; var alc = 0.0; let L = i32(Q.b.x);
   if (L > 0) { let A = textureLoad(a0, i, 0); absorbed += A.r; water = max(water, A.g); alc = max(alc, A.b); }
   if (L > 1) { let A = textureLoad(a1, i, 0); absorbed += A.r; water = max(water, A.g); alc = max(alc, A.b); }

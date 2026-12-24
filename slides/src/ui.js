@@ -1,13 +1,13 @@
 // Controls, pointers, keyboard, adaptive quality and the frame loop. main.js makes the engine, then calls LL.boot.
 window.LL = window.LL || {};
 LL.boot = (E) => {
-  const $ = (id) => document.getElementById(id), KEY = 'liquid-slides-v3';
+  const $ = (id) => document.getElementById(id), KEY = 'liquid-slides-v5';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   const set = { ...LL.DEFAULTS, ...(calm ? { autoPace: .15, heat: .4 } : {}), ...load() };
   if (!LL.KITS.some((k) => k.name === set.kit)) set.kit = LL.DEFAULTS.kit;
   if (!LL.SLIDE.mounts[set.mount]) set.mount = LL.DEFAULTS.mount;
-  const pose = { tool: 'water', dye: 'blue', oil: 'clear', alc: 'clear', raw: 'crimson', layer: 0 };   // the bottle for water, oil, alcohol and raw dye, and the layer a needle reaches
+  const pose = { tool: 'water', dye: 'blue', oil: 'yellow', alc: 'clear', raw: 'crimson', layer: 0 };   // the bottle for water, oil, alcohol and raw dye, and the layer a needle reaches
   const bottle = () => ({ oil: 'oil', alcohol: 'alc', dye: 'raw' })[pose.tool] || 'dye';
   let noteTimer, saveTimer, best = 0;   // best: the highest detail not yet found too slow
   const note = (t, stuck, ms = 1800) => { const n = $('note'); n.textContent = t; n.classList.toggle('stuck', !!stuck); n.classList.add('on'); clearTimeout(noteTimer); if (!stuck) noteTimer = setTimeout(() => n.classList.remove('on'), ms); };
@@ -25,6 +25,8 @@ LL.boot = (E) => {
     ['water', 'Water', '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>'],
     ['alcohol', 'Alcohol', '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z" stroke-dasharray="3 2.2"/>'],
     ['dye', 'Dye', '<path d="M10 2h4v7l2 3v2h-8v-2l2-3z"/><path d="M12 17c1.4 1.7 2 2.7 2 3.6a2 2 0 0 1-4 0c0-.9.6-1.9 2-3.6z" fill="currentColor"/>'],
+    ['oil', 'Oil', '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>'],
+    ['air', 'Air', '<circle cx="9" cy="14" r="4"/><circle cx="16" cy="9" r="2.6"/><circle cx="16.5" cy="17" r="1.8"/>'],
     ['press', 'Press', '<path d="M12 3v9M9 9l3 3 3-3"/><path d="M3 16c4 3 14 3 18 0M3 20h18"/>'],
     ['heat', 'Heat', '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>'],
     ['cool', 'Cool', '<path d="M12 2v20M4 7l16 10M20 7L4 17"/><path d="M9 4l3 3 3-3M9 20l3-3 3 3"/>'],
@@ -33,7 +35,7 @@ LL.boot = (E) => {
   $('tools').innerHTML = TOOLS.map(([id, n, p], i) => `<button role="radio" data-tool="${id}" aria-label="${n}" aria-keyshortcuts="${i + 1}"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg><span>${n}</span></button>`).join('');
   $('dyes').innerHTML = [...LL.DYES, { id: 'clear', name: 'Clear', t: [0, 0, 0] }].map((d) => `<button role="radio" data-dye="${d.id}" aria-label="${d.name}" title="${d.name}"${d.glow ? ` class="glow" style="--c:${css(d.t)}"` : ''}><svg viewBox="0 0 30 54" aria-hidden="true"><path class="cap" d="M13 0h4l2 12h-8z" fill="#8d837a"/><rect class="cap" x="8" y="12" width="14" height="6" rx="1" fill="#8d837a"/><path d="M8 19h14c0 4 6 5 6 10v21a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V29c0-5 6-6 6-10z" ${d.id === 'clear' ? 'fill="none" stroke="#8d837a" stroke-width="2"' : `fill="${css(d.t)}"`}/><path d="M6 31v17" stroke="#fff" stroke-opacity=".55" stroke-width="2.500" stroke-linecap="round"/></svg></button>`).join('');
   $('layer').innerHTML = [0, 1, 2].map((i) => `<button role="radio" data-layer="${i}" aria-label="Layer ${i + 1}">L${i + 1}</button>`).join('');
-  const USES_DYE = ['water', 'alcohol', 'dye'];
+  const USES_DYE = ['water', 'alcohol', 'dye', 'oil'];
   const syncTray = () => {
     for (const [box, key] of [['tools', 'tool'], ['dyes', 'dye'], ['layer', 'layer']]) for (const b of $(box).querySelectorAll('button')) {
       const on = key === 'layer' ? +b.dataset.layer === pose.layer : b.dataset[key] === pose[key === 'dye' ? bottle() : key]; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1;
@@ -62,7 +64,7 @@ LL.boot = (E) => {
     }
     const boiling = h.boil > .05, warm = h.max > .25;
     $('hint').textContent = set.auto ? (open ? 'The autopilot is making a slide.' : hot ? 'The autopilot is projecting it.' : 'The autopilot is changing slides.')
-      : open ? (n > 1 ? `Layer ${n}, on ${E.dishes[n - 1].sheet ? 'cellophane' : 'glass'}: drop more, lay another sheet, or cover it.` : 'Drop water, alcohol or dye on the bare glass, then cover it.')
+      : open ? (n > 1 ? `Layer ${n}, on ${E.dishes[n - 1].sheet ? 'cellophane' : 'glass'}: drop more, lay another sheet, or cover it.` : 'Drop water, oil, alcohol or dye on the bare glass, then cover it.')
       : s.stage === 'covering' ? 'The cover glass is settling: the drops spread.'
       : !hot ? (warm ? 'Out of the projector, cooling.' : 'Project it: the lamp’s heat sets it moving.')
       : h.boil > .6 ? 'Boiling hard: the hot glass keeps it all on the move.' : boiling ? 'Boiling: steam bubbles push the colour around.' : warm ? 'Warming: the liquid loosens as it heats.' : 'In the projector. The lamp is warming it.';
@@ -77,12 +79,12 @@ LL.boot = (E) => {
   const pct = (v) => `${Math.round(v * 100)}%`, secs = (v) => `${Math.round(v)} s`;
   // [key, label, min, max, step, format]
   const GROUPS = [
-    ['Slide', [['heat', 'Lamp heat', 0, 1, .01, pct], ['fan', 'Fan', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['gap', 'Gap', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct],
+    ['Slide', [['heat', 'Lamp heat', 0, 1, .01, pct], ['lampOff', 'Lamp off centre', 0, 1, .01, (v) => v < .01 ? 'Centred' : pct(v)], ['spin', 'Turn', 0, 1, .01, (v) => v < .01 ? 'Still' : `${(v * LL.SLIDE.spin).toFixed(1)} rpm`], ['fan', 'Fan', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['gap', 'Gap', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct],
       ['dye', 'Dye strength', .2, 1.8, .01, pct], ['size', 'Drop size', .05, 1, .01, pct]]],
     ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, pct], ['autoCook', 'Each slide', 30, 240, 5, secs], ['autoMusic', 'Follows music', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)]]],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['focus', 'Focus', 0, 1, .01, (v) => v < .01 ? 'Sharp' : pct(v)], ['lens', 'Edges', 0, 2.5, .01, pct],
       ['zoom', 'Zoom', .8, 3, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Screen grain', 0, 1, .01, pct]]],
-    ['Music', [['speaker', 'Speaker', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`]]],
+    ['Music', [['speaker', 'Speaker', 0, 2, .01, (v) => v < .01 ? 'Off' : pct(v)], ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`]]],
   ];
   const ROWS = GROUPS.flatMap(([, rows]) => rows);
   const TABBED = GROUPS.map(([n]) => n); let group = 'Slide';
@@ -160,7 +162,7 @@ LL.boot = (E) => {
   // The ring: how big a drop lands (or how wide the fingertip or the hot tip is).
   const ring = (e) => {
     const r = stage.getBoundingClientRect(), v = E.view(set.zoom), s = $('ring').style, [a, b] = LL.SLIDE.drop, sz = Math.min(1, set.size * 1.2);
-    const rad = USES_DYE.includes(pose.tool) ? (a + (b - a) * sz) * (S.top().glass.open ? 1 : .7) * (pose.tool === 'dye' ? .4 : 1) : pose.tool === 'press' ? .03 + .05 * set.size : .02 + .04 * set.size;
+    const rad = USES_DYE.includes(pose.tool) ? (a + (b - a) * sz) * (S.top().glass.open ? 1 : .7) * (pose.tool === 'dye' ? .4 : 1) : pose.tool === 'press' ? .03 + .05 * set.size : pose.tool === 'air' ? .012 + .02 * Math.min(1, set.size * 1.2) : .02 + .04 * set.size;
     const d = Math.max(8, rad * 2 * r.width / v[0]);
     s.width = s.height = `${d}px`; s.transform = `translate(${e.clientX - d / 2}px,${e.clientY - d / 2}px)`; s.opacity = hover ? .8 : 0;
   };

@@ -135,9 +135,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // best (water) is drawn toward the cool, pushing bubbles and oil toward the heat. As a force on the phase that wets
   // the glass less: toward rising temperature, in proportion to how fast tension falls with it (0.3) and to 2/h (h a
   // fiftieth of a millimetre on the 50 mm slide: about 2000, the uniform, over the gap's own factor).
-  // Only on what liquid surrounds (wet): on the air around a drop it would drag the air into the drop's own hot middle
-  // and split it into branches.
-  f += U.g[4].x * 0.3 * (U.g[1].w * gas + U.g[1].z * ph) * gT / gp * wet;
+  // Fully on what liquid surrounds (wet); on the air around a drop only U.g[10].w of it (arms): there it drags the air
+  // into the drop's own hot middle and splits the drop into arms reaching for the heat.
+  f += U.g[4].x * 0.3 * (U.g[1].w * gas + U.g[1].z * ph) * gT / gp * mix(U.g[10].w, 1.0, wet);
   // The same jump, 2*sigma/h, where the gap itself varies: smaller where the gap is deep, so bubbles are drawn out of
   // the shallows into the channels (and the water, which wets the glass, into the shallows), and stretch along them.
   f += U.g[4].x * U.g[10].y * U.g[1].w * gas * gsf / (gp * sf * sf) * wet;

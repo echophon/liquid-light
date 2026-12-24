@@ -132,7 +132,7 @@ export async function createGPUEngine(canvas) {
       f.set([k.dye, k.alcSoft, k.alcBoil, k.alcGone], 24); f.set([k.fine ? 1 : 0, pours.length, stirs.length, presses.length], 28);
       // The cellophane under this layer and over it (see ridge in common.wgsl), and the volume correction.
       const W = (s) => s?.w ? [s.w.amp, s.w.ph, s.w.damp, s.w.dph] : [0, 0, 0, 0], up = E.dishes[E.dishes.indexOf(this) + 1];
-      f.set(W(this.sheet), 32); f.set(W(up?.sheet), 36); f.set([k.fix || 0, k.channel || 0, k.cook || 0, 0], 40); this.cooking = [dt * (k.cook || 0), k.bend || 0, this.sheet?.seed || 0, 0]; f.set([k.convect ?? .06, k.fierce ?? 0, k.sparks ?? 0, k.sealed ?? 0], 44);
+      f.set(W(this.sheet), 32); f.set(W(up?.sheet), 36); f.set([k.fix || 0, k.channel || 0, k.cook || 0, k.arms || 0], 40); this.cooking = [dt * (k.cook || 0), k.bend || 0, this.sheet?.seed || 0, 0]; f.set([k.convect ?? .06, k.fierce ?? 0, k.sparks ?? 0, k.sealed ?? 0], 44);
       pours.forEach((p, i) => f.set([p.x0, p.y0, p.x, p.y, p.r, p.type, p.amount, p.seed, p.color[0], p.color[1], p.color[2], p.color[3] || 0], 48 + i * 12));
       stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 240 + i * 8));
       presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 304 + i * 4));
@@ -181,7 +181,7 @@ export async function createGPUEngine(canvas) {
     { name: 'Lowest', nv: 96, nd: 384, px: 400, fine: false, light: true }];   // light: fewer passes for the pressure
   const info = adapter.info || {};
   const E = { device, TIERS, tier: 1, exposure: 1, kind: 'webgpu', gpu: 'WebGPU · ' + ([info.vendor, info.architecture].filter(Boolean).join(' ') || 'GPU') + (f32 ? '' : ' · 16-bit'), window: [.36, .24], heat: { mean: 0, max: 0, boil: 0 } };
-  const G = ubuf(72), gu = new Float32Array(72);
+  const G = ubuf(76), gu = new Float32Array(76);
   let now, layerT = [], glowA, glowAw, glowB, glowBw, frame = 0, lost = false;
   device.lost.then((i) => { lost = true; console.warn('WebGPU device lost:', i?.reason, i?.message); E.onLost?.(i); });
   device.addEventListener?.('uncapturederror', (ev) => { E.errors = (E.errors || 0) + 1; if (E.errors < 4) console.warn('WebGPU:', ev.error?.message); });
@@ -214,7 +214,9 @@ export async function createGPUEngine(canvas) {
     const a = canvas.width / canvas.height, W = E.window[0] * 2.12, Hh = E.window[1] * 2.12;
     return (a >= W / Hh ? [Hh * a, Hh] : [W, W / a]).map((v) => v / zoom);
   };
-  E.toDish = (d, sx, sy, zoom, pan = [0, 0]) => { const v = E.view(zoom); return [(sx - .5) * v[0] + pan[0] + .5, (.5 - sy) * v[1] + pan[1] + .5]; };
+  // The slide turns in the gate by E.spin (radians): a point on the screen is on the slide where that turn has taken it.
+  E.spin = 0;
+  E.toDish = (d, sx, sy, zoom, pan = [0, 0]) => { const v = E.view(zoom), x = (sx - .5) * v[0] + pan[0], y = (.5 - sy) * v[1] + pan[1], c = Math.cos(E.spin), s = Math.sin(E.spin); return [c * x + s * y + .5, c * y - s * x + .5]; };
   // A slide fresh from the bench is at room temperature.
   E.cool = () => { const old = [...H.T, H.V]; H.T = [tex(HN, HN, 0, HT), tex(HN, HN, 0, HT)]; H.V = tex(HN, HN); groups.clear(); device.queue.onSubmittedWorkDone().then(() => destroy(...old)); };
 
@@ -225,7 +227,7 @@ export async function createGPUEngine(canvas) {
     E.dishes.forEach((d) => d.pack(dt, time, c(d)));
     const u = H.u, touches = (h.touches || []).slice(0, 8); u.fill(0);
     u.set([dt / H.SUB, h.power, h.cooling, h.conduction], 0); u.set([E.dishes.length, h.glass, E.window[0], E.window[1]], 4);
-    u.set([h.latent, touches.length, h.hot, h.alcBoil], 8); u.set([E.window[2] || 0, h.span ?? .06, 0, 0], 12); touches.forEach((t, i) => u.set([t.x, t.y, t.r, t.rate], 16 + i * 4));
+    u.set([h.latent, touches.length, h.hot, h.alcBoil], 8); u.set([E.window[2] || 0, h.span ?? .06, ...(h.lampOff || [0, 0])], 12); touches.forEach((t, i) => u.set([t.x, t.y, t.r, t.rate], 16 + i * 4));
     device.queue.writeBuffer(H.U.b, 0, u);
     const e = device.createCommandEncoder(), pass = e.beginComputePass();
     E.dishes.forEach((d) => d.step(pass));
@@ -241,11 +243,11 @@ export async function createGPUEngine(canvas) {
     gu.fill(0);
     gu.set([view[0], view[1], v.pan[0], v.pan[1], v.lens, v.density, time, v.focus], 0);
     gu.set([v.gain, v.shimmer, 0, E.exposure * v.brightness], 8);
-    gu.set([...v.lamp, v.hot], 12); gu.set([E.window[0], E.window[1], E.window[2] ? .045 : .0035, E.window[2] || 0], 16); gu.set([v.grain, v.bloom, w, h], 20);
+    gu.set([...v.lamp, v.hot], 12); gu.set([E.window[0], E.window[1], E.window[2] ? .045 : .0035, E.window[2] || 0], 16); gu.set([v.grain, v.bloom, w, h], 20); gu.set([Math.cos(E.spin), Math.sin(E.spin), ...(v.lampOff || [0, 0])], 24);
     E.dishes.forEach((d, i) => {
       const s = d.sheet;
       const a = E.dishes[i + 1]?.sheet?.w;
-      gu.set([d.thick, s ? 1 : 0, v.celloBend, v.dye, v.refract, v.gather, 0, i === 0 ? 1 : 0, ...(s?.tint || [1, 1, 1]), i === n - 1 ? 1 : 0, s?.w?.amp || 0, s?.w?.ph || 0, a?.amp || 0, a?.ph || 0], 24 + i * 16);
+      gu.set([d.thick, s ? 1 : 0, v.celloBend, v.dye, v.refract, v.gather, 0, i === 0 ? 1 : 0, ...(s?.tint || [1, 1, 1]), i === n - 1 ? 1 : 0, s?.w?.amp || 0, s?.w?.ph || 0, a?.amp || 0, a?.ph || 0], 28 + i * 16);
     });
     device.queue.writeBuffer(G.b, 0, gu);
 

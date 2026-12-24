@@ -58,17 +58,28 @@ LL.SLIDE = { bead: 10, slump: .7, slumpTime: 4, full: .95, thin: .4, cello: 3.5,
   fierce: 3, sparks: 12,
   // How fast steam comes on in hot water (per second, in a bubble on glass at full boil).
   boil: .7,
+  // How much the heat's pull on each edge across the gap (the meniscus) acts on the air around a drop as well as on the
+  // bubbles inside liquid (0..1): air drawn into a drop's hot middle splits it into arms reaching for the heat.
+  arms: 0,
+  // How much lighter hot water is, per unit of temperature (80 degrees), for the convection of a slide standing hot in
+  // the gate: rising in the hot middle, sinking down the cooler sides, it draws the colours out into long arms. (Truly
+  // some 5% for 80 degrees; more here, for the streaming that real slides get from everything at once.)
+  convect: 2,
   // At most how many times faster than it boils steam condenses, to keep a layer's steam in balance.
   condense: 30,
   // Your hands: how hard a fingertip pushes the glass in (against the autopilot's .6), and how fast a hot or cold tip
   // heats or cools the glass under it (a unit is 80 degrees, a second).
   hand: { press: 4, heat: 3, cool: 4 },
+  // In the gate the slide turns slowly (up to spin turns a minute, at the slider's full), and the lamp's hot spot sits
+  // off the middle (up to lampOff of the slide's width away): turning through it, every part of the slide takes its
+  // turn in the heat and its turn to cool.
+  spin: 4, lampOff: .25,
   settle: .5, layers: 3, drop: [.01, .03], up: [0, -1], mounts: { '35 mm': [.36, .24], 'Square': [.38, .38], 'Glass': [.46, .46], 'Round': [.44, .44, 1] } };
 
 LL.DEFAULTS = {
   kit: 'Primaries', auto: false, scene: 1, heat: .6, fan: .45, gap: .5, tension: .5, oilThick: .4, dye: 1, size: .5,
   brightness: 1, focus: 0, lens: 1, zoom: 1, grain: .25, mount: 'Round', autoPace: .5, autoCook: 120, detail: 'auto',
-  speaker: .5, autoMusic: .7, offset: 0,
+  speaker: .5, autoMusic: .7, offset: 0, spin: .25, lampOff: .5,
 };
 
 /* The slide sits on a speaker, and its cone presses the glass in time with the music. The bass breathes the
@@ -98,7 +109,7 @@ LL.createShow = (E, set) => {
   const bare = () => ({ h: LL.SLIDE.bead, dh: 0, target: LL.SLIDE.bead * LL.SLIDE.slump, tau: LL.SLIDE.slumpTime, open: true, fill: false, wet: 0 });
   S.newSlide = () => {
     E.setLayers(1); for (const d of E.all) { d.seed(); d.lay(null); d.glass = bare(); d.coverage = 0; }
-    E.cool(); S.slide = { stage: 'open', projecting: false }; S.dents = []; S.pushes = []; S.queued = []; S.heats = [];
+    E.cool(); E.spin = 0; S.slide = { stage: 'open', projecting: false }; S.dents = []; S.pushes = []; S.queued = []; S.heats = [];
   };
   // Something laid on the top layer. Glass is heavy: it flattens every layer under it, through any cellophane.
   const press = (kind) => {
@@ -124,11 +135,32 @@ LL.createShow = (E, set) => {
 
   // One drop. On open glass it is a bead where it lands. Under glass it goes in through a fine needle, pushing the rest
   // of the liquid aside as it fills.
-  S.drop = (d, x, y, kind, ink, size = .5) => {
+  // grow: how many drops' worth (a long press, building one puddle).
+  S.drop = (d, x, y, kind, ink, size = .5, grow = 1) => {
     if (!d || x < .02 || y < .02 || x > .98 || y > .98) return;
-    const [a, b] = LL.SLIDE.drop, sealed = !d.glass.open, r = (a + (b - a) * Math.min(1, size)) * Math.sqrt(Math.max(1, size)) * (sealed ? .7 : 1) * (kind === 'dye' ? .4 : 1);
+    const [a, b] = LL.SLIDE.drop, sealed = !d.glass.open, r = (a + (b - a) * Math.min(1, size)) * Math.sqrt(Math.max(1, size) * grow) * (sealed ? .7 : 1) * (kind === 'dye' ? .4 : 1);
     S.queued.push([d, { x0: x, y0: y, x, y, r, type: { oil: 1, air: 4, alcohol: 5, dye: 6 }[kind] || 3, amount: 1, seed: rnd(99), color: ink || [0, 0, 0, 0] }]);
     if (sealed) S.pushes.push({ d, x, y, r: r * 1.4, rate: 2.2, life: .3 });
+  };
+
+  // A drop from your hand: never quite where you aim nor quite the size, and now and then a little one splashed off
+  // beside it. The k-th of a long press lands in the same puddle, k + 1 drops' worth. Air comes as a clump of bubbles,
+  // a few more (and a little wider) the longer you hold.
+  S.hand = (d, x, y, kind, ink, size, k = 0) => {
+    const [a, b] = LL.SLIDE.drop, r0 = (a + (b - a) * Math.min(1, size)) * (kind === 'dye' ? .4 : 1);
+    if (kind === 'air') {
+      // Each bubble clear of the others, a film of liquid between (touching, two bubbles would be one).
+      const w = (.015 + .025 * size) * (1 + .25 * Math.min(k, 6)), put = [], rad = (z) => (a + (b - a) * z) * (d.glass.open ? 1 : .7);
+      for (let i = 0, n = 3 + rnd(5) | 0, tries = 0; put.length < n && tries < 40; tries++) {
+        const t = rnd(6.283), q = w * Math.sqrt(Math.random()), z = rnd(.08, .4) * Math.max(.4, size), bx = x + q * Math.cos(t), by = y + q * Math.sin(t), br = rad(z);
+        if (put.some((o) => Math.hypot(o.x - bx, o.y - by) < 1.35 * (o.r + br))) continue;
+        put.push({ x: bx, y: by, r: br }); S.drop(d, bx, by, 'air', null, z);
+      }
+      return;
+    }
+    const j = (k ? .08 : .3) * r0;
+    S.drop(d, x + rnd(-j, j), y + rnd(-j, j), kind, ink, size * rnd(.8, 1.2), Math.min(12, k + 1));
+    if (!k && Math.random() < .35) { const t = rnd(6.283), q = r0 * rnd(1.3, 1.9); S.drop(d, x + q * Math.cos(t), y + q * Math.sin(t), kind, ink, size * rnd(.12, .3)); }
   };
 
   /* ----- the autopilot: it makes a slide, cooks it in the projector, then changes it ----- */
@@ -140,15 +172,21 @@ LL.createShow = (E, set) => {
     const ink = (kind) => kind === 'oil' ? LL.absorb(pick(K.oil), LL.OIL_DYE * rnd(.7, 1.2))
       : kind === 'alcohol' ? LL.absorb(Math.random() < .7 ? 'clear' : pick(K.water), LL.WATER_DYE * rnd(.5, 1))
       : kind === 'dye' ? LL.raw(pick(K.water), rnd(.7, 1.2)) : LL.absorb(pick(K.water), LL.WATER_DYE * rnd(.7, 1.3));
-    const at = (x, y, kind, size) => out.push({ x: .5 + x, y: .5 + y, kind, size, ink: ink(kind) });
-    const any = () => [rnd(-1, 1) * (hw - m), rnd(-1, 1) * (hh - m)], kind = (p = .15) => Math.random() < p ? 'alcohol' : 'water';   // all of it water-based: dyed water, and rubbing alcohol
+    // A drop of raw dye is small (a fifth the area of a drop of water at the same size): the autopilot gives it six times
+    // the size, so a layer of mostly dye still spreads to the edges.
+    const at = (x, y, kind, size) => out.push({ x: .5 + x, y: .5 + y, kind, size: kind === 'dye' ? size * 6 : size, ink: ink(kind) });
+    // Raw dye from the bottle and oil (tinted with candle dye, or clear), which never mix: their edges stay sharp however
+    // they are squeezed and stirred, where water, dye and alcohol alone run together into smooth gradients. A little
+    // rubbing alcohol to push it all about, and a little water.
+    const any = () => [rnd(-1, 1) * (hw - m), rnd(-1, 1) * (hh - m)], kind = (p = .1) => { const u = Math.random(); return u < .45 ? 'dye' : u < .85 ? 'oil' : u < .85 + p ? 'alcohol' : 'water'; };
     const style = pick(['scatter', 'scatter', 'cluster', 'dots', 'pair']);
-    if (style === 'scatter') for (let i = 0, n = 5 + rnd(6) | 0; i < n; i++) at(...any(), kind(), rnd(1, 2.6));
-    else if (style === 'cluster') { const c = [rnd(-.3, .3) * hw, rnd(-.3, .3) * hh]; for (let i = 0, n = 4 + rnd(5) | 0; i < n; i++) at(c[0] + rnd(-.1, .1), c[1] + rnd(-.09, .09), kind(), rnd(1, 2.2)); }
-    else if (style === 'dots') for (let i = 0, n = 12 + rnd(14) | 0; i < n; i++) at(...any(), kind(), rnd(.3, 1.2));
-    else { const y = rnd(-.3, .3) * hh, g = rnd(.05, .09); at(-g, y, 'water', rnd(2, 2.8)); at(g, y, kind(.3), rnd(2, 2.8)); for (let i = 0, n = 3 + rnd(4) | 0; i < n; i++) at(...any(), kind(), rnd(.8, 1.8)); }
-    // Now and then a drop of raw dye on a few of the water drops, to bleed its colour through them.
-    if (Math.random() < .5) for (const p of out.filter((p) => p.kind === 'water' && Math.random() < .4)) out.push({ ...p, kind: 'dye', size: rnd(.4, 1), ink: ink('dye'), x: p.x + rnd(-.01, .01), y: p.y + rnd(-.01, .01) });
+    // Plenty of it: a layer is meant to spread to the slide's edges once the next glass is on.
+    if (style === 'scatter') for (let i = 0, n = 10 + rnd(8) | 0; i < n; i++) at(...any(), kind(), rnd(1.4, 2.8));
+    else if (style === 'cluster') { const c = [rnd(-.3, .3) * hw, rnd(-.3, .3) * hh]; for (let i = 0, n = 8 + rnd(6) | 0; i < n; i++) at(c[0] + rnd(-.14, .14), c[1] + rnd(-.12, .12), kind(), rnd(1.4, 2.6)); for (let i = 0; i < 4; i++) at(...any(), kind(), rnd(1, 2)); }
+    else if (style === 'dots') for (let i = 0, n = 26 + rnd(18) | 0; i < n; i++) at(...any(), kind(), rnd(.6, 1.5));
+    else { const y = rnd(-.3, .3) * hh, g = rnd(.05, .09); at(-g, y, 'dye', rnd(2.4, 3)); at(g, y, 'oil', rnd(2.4, 3)); for (let i = 0, n = 7 + rnd(6) | 0; i < n; i++) at(...any(), kind(), rnd(1.2, 2.2)); }
+    // And a drop of raw dye on most of what water there is, to bleed its colour through it.
+    for (const p of out.filter((p) => p.kind === 'water' && Math.random() < .6)) out.push({ ...p, kind: 'dye', size: rnd(.5, 1.2), ink: ink('dye'), x: p.x + rnd(-.01, .01), y: p.y + rnd(-.01, .01) });
     return out;
   };
   // A slide's worth of moves, [when, what], on the autopilot's own clock.
@@ -218,6 +256,8 @@ LL.createShow = (E, set) => {
     }
   };
   S.update = (dt) => {
+    // The slide turns while it's in the gate.
+    if (S.slide.projecting) E.spin = (E.spin + dt * set.spin * LL.SLIDE.spin * Math.PI / 30) % (2 * Math.PI);
     S.time += dt; const s = S.slide, sealed = s.stage !== 'open';
     for (const d of E.all) { d.presses = []; d.pours = []; d.stirs = []; }
     S.music.listen(dt); speaker(dt);
@@ -258,8 +298,10 @@ LL.createShow = (E, set) => {
         u.dent.x = p[0]; u.dent.y = p[1]; u.dent.target = 1;
       } else if (u.tool === 'heat' || u.tool === 'cool') S.touches.push({ x: p[0], y: p[1], r: .02 + .04 * set.size, rate: u.tool === 'heat' ? LL.SLIDE.hand.heat : -LL.SLIDE.hand.cool });
       else {   // a dropper: a drop as you press, another every half second you hold, and one every so often as you drag
+        // Held still, each drop lands in the last and the puddle grows; dragged, each is a fresh one.
+        if (moved > .003) u.held = 0;
         u.drip = (u.drip ?? 0) - dt - moved * 9;
-        if (u.drip <= 0) { u.drip = .45; S.drop(sealed ? E.dishes[Math.min(u.layer ?? 99, E.dishes.length - 1)] : top(), p[0], p[1], u.tool, u.ink, set.size * 1.2); }
+        if (u.drip <= 0) { u.drip = .45; u.held = (u.held ?? -1) + 1; S.hand(sealed ? E.dishes[Math.min(u.layer ?? 99, E.dishes.length - 1)] : top(), p[0], p[1], u.tool, u.ink, set.size * 1.2, u.held); }
       }
     }
     if (set.auto) perform(dt); else S.dim = 0;
@@ -282,6 +324,8 @@ LL.createShow = (E, set) => {
   S.letGo = (id) => { const u = S.user.get(id); if (u?.dent) u.dent.target = 0; if (u && u.age === undefined) u.gone = true; else S.user.delete(id); };
 
   /* ----- the physics, the heat and the light ----- */
+  // A direction in the gate, as it lies on the turned slide.
+  S.gateToSlide = ([x, y]) => { const c = Math.cos(E.spin), s = Math.sin(E.spin); return [c * x + s * y, c * y - s * x]; };
   S.physics = (d) => {
     // Explicit tension is stable only up to a limit (past it, still edges grow a comb): .0004, the same as the liquid light
     // show's, is the most the slider gives. Liquid against gas pulls hardest; oil against water about two thirds as hard.
@@ -309,7 +353,7 @@ LL.createShow = (E, set) => {
       // and oil much more (thinWater, thinOil, per unit of temperature).
       drag: 320, visc: .00002, sigmaOil: sig * .65, sigmaGas: sig, gravity: upright ? 6 : 0, marangoni: .15, boil, condense, fix: LL.SLIDE.fix * err / Math.max(v || 1, .02),
       // meniscus: how hard the curve of each edge across the gap pulls bubbles and oil toward the heat (see forces.wgsl).
-      meniscus: 2000, channel: .02, fierce: LL.SLIDE.fierce, sparks: LL.SLIDE.sparks, cook: LL.SLIDE.ridges.cook, bend: LL.SLIDE.ridges.bend, sealed: G && !G.open && G.still > .6 ? 1 : 0, up: LL.SLIDE.up, oilVisc: 1.5 + 8 * set.oilThick, thinWater: 1.2, thinOil: 2.3, cold: 20, expand: .3, nucleate: .008,
+      meniscus: 2000, arms: LL.SLIDE.arms, convect: LL.SLIDE.convect, channel: .02, fierce: LL.SLIDE.fierce, sparks: LL.SLIDE.sparks, cook: LL.SLIDE.ridges.cook, bend: LL.SLIDE.ridges.bend, sealed: G && !G.open && G.still > .6 ? 1 : 0, up: S.gateToSlide(LL.SLIDE.up), oilVisc: 1.5 + 8 * set.oilThick, thinWater: 1.2, thinOil: 2.3, cold: 20, expand: .3, nucleate: .008,
       dye: set.dye, gap: .6 + .9 * set.gap,
       // Alcohol in the water: it pulls a third as hard as water does (alcSoft: how much tension it takes away, all
       // alcohol), so where it meets water the edge is dragged toward the water (alcMarangoni); it boils at 78 °C
@@ -320,9 +364,11 @@ LL.createShow = (E, set) => {
   // The lamp heats only a slide in the gate; the fan cools it either way, and it cools by itself on the bench.
   // The glass has some mass: it warms over half a minute or so to boiling, and then on, slower, for a minute more, the
   // water on it boiling harder all the while (span: how far past boiling the glass runs at a full boil).
-  S.heat = () => ({ power: S.slide.projecting ? .008 + .032 * set.heat : 0, cooling: .004 + .015 * set.fan, conduction: .0003, glass: .4, latent: .06, span: .3, alcBoil: .725, hot: .5, touches: S.touches });
+  // The lamp's hot spot: off the middle of the gate, and so, on the turning slide, going round it.
+  const lampAt = () => [set.lampOff * LL.SLIDE.lampOff, 0];
+  S.heat = () => ({ lampOff: S.gateToSlide(lampAt()), power: S.slide.projecting ? .008 + .032 * set.heat : 0, cooling: .004 + .015 * set.fan, conduction: .0003, glass: .4, latent: .06, span: .3, alcBoil: .725, hot: .5, touches: S.touches });
   S.optics = () => ({
-    zoom: set.zoom, pan: [0, 0], lens: set.lens, density: 1, focus: set.focus, gain: 1, shimmer: 1, hot: .3,
+    zoom: set.zoom, pan: [0, 0], lampOff: lampAt(), lens: set.lens, density: 1, focus: set.focus, gain: 1, shimmer: 1, hot: .3,
     brightness: set.brightness * (1 - S.dim), lamp: kit().lamp, grain: set.grain * .06, bloom: .2, celloBend: 1, dye: 1, refract: .00025, gather: .0085,
   });
   // For the tray: degrees, from the glass's temperature (0 the room, 1 boiling water).

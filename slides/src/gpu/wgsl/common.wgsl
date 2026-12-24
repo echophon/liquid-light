@@ -16,7 +16,7 @@ struct Stir { a: vec4f, b: vec4f }             // a: xy, velocity xy  b: radius,
 // g[8] the cellophane under this layer, g[9] the one over it: how deep its ridges fresh, how far they have crept (a
 //      phase), -, and how fast they creep (0 for glass)
 // g[10] volume: how hard to turn liquid to gas at its edges (negative: back), how hard bubbles are drawn into channels,
-//      how fast cellophane cooks at full heat (cook.wgsl)
+//      how fast cellophane cooks at full heat (cook.wgsl), how much the meniscus pulls the air round a drop (arms)
 // g[11] how much lighter hot water is, how much faster steam comes on glass far past boiling (fierce), how many more
 //      specks it starts at there (sparks), and whether the layer is sealed (1: nothing passes its edges)
 struct Dish { g: array<vec4f, 12>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16> }

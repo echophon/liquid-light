@@ -6,9 +6,10 @@ struct Layer { a: vec4f, k: vec4f, t: vec4f, w: vec4f }
 // a: gap (how thick the liquid is), cellophane under it, cellophane's bend, dye strength
 // k: refraction, light gather, unused, lit by the lamp     t: cellophane tint (rgb), the gate (last layer)
 // w: the cellophane under this layer, its ridges' depth and phase, then the same for the sheet over it
-struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, win: vec4f, fin: vec4f, L: array<Layer, 3> }
+struct G { view: vec4f, opt: vec4f, opt2: vec4f, lamp0: vec4f, win: vec4f, fin: vec4f, rot: vec4f, L: array<Layer, 3> }
 // view: visible size xy, pan xy   opt: refraction, dye, time, focus   opt2: gain, shimmer, unused, exposure
 // lamp0: lamp colour, its hot spot   win: window half size xy, mount edge softness, round   fin: grain, bloom, width, height
+// rot: the slide's turn in the gate (cos, sin), and where the lamp's hot spot sits in the gate (xy)
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var<uniform> P: vec4f;            // which layer
 @group(0) @binding(2) var samp: sampler;
@@ -29,15 +30,18 @@ fn glow(D: vec4f) -> vec3f { return exp(-2.2 * D.rgb / max(max(D.r, max(D.g, D.b
 // Light still reaching the lens after a surface of slope L.xy bends it, and where curvature focuses it.
 fn gather(L: vec4f, k: f32) -> f32 { let s = dot(L.xy, L.xy) * k * k; return 1.0 / (1.0 + s * 2.2) * clamp(1.0 - L.z * k * 0.0042, 0.3, 2.4); }
 // The projector's lamp through its condenser: even across the gate, a little brighter in the middle.
-fn lamp(q: vec2f) -> vec3f { return g.lamp0.rgb * (1.0 + g.lamp0.w * (exp(-dot(q, q) / 0.05) - 0.45)); }
-fn under(q: vec2f) -> vec3f { let v = (q - g.view.zw) / g.view.xy + 0.5; return textureSampleLevel(below, samp, vec2f(v.x, 1.0 - v.y), 0.0).rgb; }
+// The slide turns in the gate: from the gate to the slide and back.
+fn toSlide(s: vec2f) -> vec2f { return vec2f(g.rot.x * s.x + g.rot.y * s.y, g.rot.x * s.y - g.rot.y * s.x); }
+fn toGate(q: vec2f) -> vec2f { return vec2f(g.rot.x * q.x - g.rot.y * q.y, g.rot.y * q.x + g.rot.x * q.y); }
+fn lamp(q: vec2f) -> vec3f { let s = toGate(q) - g.rot.zw; return g.lamp0.rgb * (1.0 + g.lamp0.w * (exp(-dot(s, s) / 0.05) - 0.45)); }
+fn under(q: vec2f) -> vec3f { let v = (toGate(q) - g.view.zw) / g.view.xy + 0.5; return textureSampleLevel(below, samp, vec2f(v.x, 1.0 - v.y), 0.0).rgb; }
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let sz = textureDimensions(outTex); if (id.x >= sz.x || id.y >= sz.y) { return; }
   let Y = g.L[u32(P.x)];
   let vUv = vec2f((f32(id.x) + 0.5) / f32(sz.x), 1.0 - (f32(id.y) + 0.5) / f32(sz.y));
-  let q = (vUv - 0.5) * g.view.xy + g.view.zw; let uv = q + 0.5;
+  let q = toSlide((vUv - 0.5) * g.view.xy + g.view.zw); let uv = q + 0.5;
   let glass = all(uv > vec2f(0.0)) && all(uv < vec2f(1.0));
   var L = vec4f(0.0); var cl = vec4f(0.0); var bend = vec2f(0.0); var sf = 1.0; var sfg = vec2f(0.0);
   if (glass) {
