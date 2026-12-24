@@ -16,10 +16,14 @@ look settles. Open `/slides/` on the same server as the main show (`npm start`, 
    bubbles. As the liquid spreads, its dye lags behind (each colour by its own amount). So drops keep dark cores and grow
    pale, shifted rims, and drops that meet leave pale seams. *Cellophane* is light: it flattens them only partway,
    and a glass laid on later presses through it. Each sheet starts a new layer on top, and the layers never mix.
-   A sheet lies in long, meandering ridges, like a thumbprint, from the moment it goes on. The heat cooks it where
+   A sheet lies in long ridges that meander, fork and join, like a thumbprint, from the moment it goes on. The heat cooks it where
    the glass is hot: there its ridges deepen and bend out of line, a little more the longer it stays hot, and they
    stay that way when it cools. The layer under a ridge thins and the one over it thickens, so the two layers' colours show in alternating bands, dark where they overlap. Liquid runs
-   along the channels, and bubbles are drawn into them.
+   along the channels, and bubbles are drawn into them. A sheet going down on liquid catches air in its channels
+   here and there, as long sausages (so does the cover glass, over a layer on cellophane), and *Air* on a layer
+   against cellophane runs into its channels the same way. Steam boils in the channels' deeps and condenses in the
+   shallows, so on cellophane it gathers in the channels and grows along them, and a layer against cellophane boils
+   less fiercely past boiling.
 3. **Cover.** The cover glass flattens the top layer and anything still under cellophane.
 4. **Project.** The lamp heats the glass, the dyed liquid most of all (dark dye absorbs more light). In the gate the
    slide turns slowly (*Turn*, 1 rpm by default) under a lamp whose hot spot sits off the middle (*Lamp off centre*), so
@@ -77,10 +81,16 @@ The same Hele-Shaw solver as the main show (see `../README.md`), with:
   Half as hard on the air round a drop (`LL.SLIDE.arms`): air drawn into a drop's hot middle splits it into arms.
 - **A heat field.** 128², shared by every layer, in `heat.wgsl`. It covers the lamp through the mount's window, dye
   absorption, conduction through the glass, the fan, and latent heat for both water and alcohol.
-- **Cellophane ridges.** Each sheet's texture holds its ridges' phase and how cooked it is. `cook.wgsl` cooks it a
+- **Cellophane ridges.** Each sheet's texture holds its ridges' phase and how cooked it is. The phase is phasor noise
+  (`cello.wgsl`): oriented wave packets summed as complex numbers, keeping only the angle, so the ridges keep even
+  contrast and fork where packets of different courses meet. `cook.wgsl` cooks it a
   little each frame where the glass is hot, deepening the ridges (up to 1.75 times) and turning their phase by a slow
   noise, so they bend for good. They creep when hot. The local gap sets drag (∝ 1/h²), the dye's thickness on screen, a capillary pull of bubbles into the deep
-  channels, and the squeeze as ridges deepen.
+  channels, the squeeze as ridges deepen, and where steam boils and condenses (`steer` in `common.wgsl`: the bubble's
+  2σ/h pressure is lower in the deep).
+- **Fingering.** *Fingering* (Controls → Slide) sets how freely gas slips through the gap against water, both inside
+  a bubble and along its edge. Equal to the water, a growing bubble pushes it back evenly and stays round; far
+  thinner, the liquid it pushes runs ahead in fingers (Saffman–Taylor). Oil thickness does the same for oil.
 - **The turn.** The sim stays in the slide's own frame: the picture, the lamp's hot spot and gravity's direction are
   turned instead (`E.spin`; `toSlide` and `toGate` in `composite.wgsl`), so nothing is resampled and nothing blurs.
 - **The round field.** With no mount (the default), the projector's lens shows a soft-edged disc.

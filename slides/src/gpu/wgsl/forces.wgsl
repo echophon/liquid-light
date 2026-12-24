@@ -67,15 +67,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Next to liquid, gas drags like the liquid does: a thin skin, so tension at the edge can't fling the gas side about.
   // (From the same sixteen bilinear taps as tension: a stencil of whole cells would split odd cells from even.)
   var gd = gas; for (var j = 0; j < 16; j++) { gd = min(gd, clamp(Tg[j], 0.0, 1.0)); }
-  let thick = 0.12 * gd + water * exp(-U.g[4].z * T) + ph * U.g[4].y * exp(-U.g[4].w * T) + (gas - gd);
+  // How freely gas slips through the gap against water (fingering, U.g[12].y): as thick as the water here at 0, so a
+  // growing bubble pushes it back evenly and stays round; far thinner at 1, so liquid pushed by it, or pushing into it,
+  // runs ahead in fingers (Saffman-Taylor), as it does in a real gap where steam is a hundred times the thinner.
+  // (The skin of gas along an edge too, which drags like liquid at the middle setting: most of a small bubble is skin.)
+  let wt = exp(-U.g[4].z * T); let fg = U.g[12].y;
+  let skin = select(mix(1.0, 0.15, 2.0 * fg - 1.0), mix(3.0, 1.0, 2.0 * fg), fg < 0.5);
+  let thick = mix(wt, 0.015, fg) * gd + water * wt + ph * U.g[4].y * exp(-U.g[4].w * T) + skin * (gas - gd);
   let cold = 1.0 + U.g[5].x * (1.0 - smoothstep(0.1, 0.75, T)) * (1.0 - gas);
   // At the slide's own edge the liquid's meniscus holds it to the glass: liquid that reaches it stops there, while the
   // air it pushes ahead goes on out. Once the layer is sealed, the air is held too: steam boiling in the middle would
   // otherwise push liquid out at one edge while steam condensing drew air in at another, swapping the one for the other.
   let ed = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)); let pin = 1.0 - smoothstep(0.004, 0.03, ed);
   // Where liquid creeps over dry glass, its edge catches on specks and smears (fixed spots on the glass): it advances in
-  // lobes and leaves a ragged, feathered front rather than a clean circle.
-  let rim = 4.0 * gas * (1.0 - gas);
+  // lobes and leaves a ragged, feathered front rather than a clean circle. Only against air: a bubble of steam sits on
+  // glass the water has wetted, and its edge slides clean.
+  let rim = 4.0 * gas * (1.0 - gas) * clamp(c.b, 0.0, 1.0);
   let nz = noise3(vec3f(uv * 46.0, 2.3)) + 0.6 * noise3(vec3f(uv * 130.0, 7.1));
   let snag = 1.0 + 14.0 * rim * smoothstep(0.05, 0.55, nz);
   let drag = U.g[1].x * thick * cold * min(gr * gr / (sf * sf), 60.0) * (1.0 + 300.0 * pin * (1.0 - gas * (1.0 - U.g[11].w))) * snag;
@@ -172,7 +179,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Only into steam, though, never into air: the air round the slide's border would otherwise swell into the water along
   // every edge and eat it away. So bubbles of steam start only at specks (transport.wgsl) and grow from there.
   let stm = 1.0 - clamp(c.b, 0.0, 1.0);
-  let vap = steam(H, alr) * stm; let fw = gas * wet * fire(H, U.g[11].y); let cd = H.b * stm;
+  // In cellophane's channels steam boils in the deep and condenses in the shallows (steer, in common.wgsl).
+  let bw = steer(sf, U.g[12].x);
+  let vap = steam(H, alr) * stm * bw; let fw = gas * wet * fire(H, U.g[11].y); let cd = H.b * stm / bw;
   s += fw * (U.g[2].z * vap - U.g[2].w * cd) + U.g[5].z * H.a * gas;
   // For the balance (show.js): how much this cell would boil and condense at a rate of one, summed over the layer.
   textureStore(steamOut, i, vec4f(fw * vap, fw * cd, 0.0, 0.0));

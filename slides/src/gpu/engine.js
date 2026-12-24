@@ -5,7 +5,7 @@ const KERNELS = ['coarse', 'forces', 'rhs', 'mg_smooth', 'mg_restrict', 'mg_prol
   'blur', 'lens', 'absorb', 'heat', 'cello', 'cook', 'composite', 'bright', 'finish', 'reduce', 'resample', 'clear', 'fill'];
 const FMT = 'rgba16float';
 const HN = 128;              // the heat grid: the glass spreads heat far wider than this resolves
-const UNI = 368;             // floats in one layer's uniforms (the Dish struct in common.wgsl)
+const UNI = 372;             // floats in one layer's uniforms (the Dish struct in common.wgsl)
 const AIR = [0, 1, 1, 0];    // an empty slide: no oil, all gas, all of it air
 
 export async function createGPUEngine(canvas) {
@@ -132,10 +132,10 @@ export async function createGPUEngine(canvas) {
       f.set([k.dye, k.alcSoft, k.alcBoil, k.alcGone], 24); f.set([k.fine ? 1 : 0, pours.length, stirs.length, presses.length], 28);
       // The cellophane under this layer and over it (see ridge in common.wgsl), and the volume correction.
       const W = (s) => s?.w ? [s.w.amp, s.w.ph, s.w.damp, s.w.dph] : [0, 0, 0, 0], up = E.dishes[E.dishes.indexOf(this) + 1];
-      f.set(W(this.sheet), 32); f.set(W(up?.sheet), 36); f.set([k.fix || 0, k.channel || 0, k.cook || 0, k.arms || 0], 40); this.cooking = [dt * (k.cook || 0), k.bend || 0, this.sheet?.seed || 0, 0]; f.set([k.convect ?? .06, k.fierce ?? 0, k.sparks ?? 0, k.sealed ?? 0], 44);
-      pours.forEach((p, i) => f.set([p.x0, p.y0, p.x, p.y, p.r, p.type, p.amount, p.seed, p.color[0], p.color[1], p.color[2], p.color[3] || 0], 48 + i * 12));
-      stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 240 + i * 8));
-      presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 304 + i * 4));
+      f.set(W(this.sheet), 32); f.set(W(up?.sheet), 36); f.set([k.fix || 0, k.channel || 0, k.cook || 0, k.arms || 0], 40); this.cooking = [dt * (k.cook || 0), k.bend || 0, this.sheet?.seed || 0, 0]; f.set([k.convect ?? .06, k.fierce ?? 0, k.sparks ?? 0, k.sealed ?? 0], 44); f.set([k.steer || 0, k.finger ?? .5, 0, 0], 48);
+      pours.forEach((p, i) => f.set([p.x0, p.y0, p.x, p.y, p.r, p.type, p.amount, p.seed, p.color[0], p.color[1], p.color[2], p.color[3] || 0], 52 + i * 12));
+      stirs.forEach((s, i) => f.set([s.x, s.y, s.vx, s.vy, s.r, s.k, 0, 0], 244 + i * 8));
+      presses.forEach((p, i) => f.set([p.x, p.y, p.r, p.rate], 308 + i * 4));
       device.queue.writeBuffer(this.U.b, 0, f);
     }
     step(pass) {
@@ -154,7 +154,7 @@ export async function createGPUEngine(canvas) {
         for (let i = L.length - 2; i >= 0; i--) { run(pass, 'mg_prolong', [L[i].p, L[i].c, L[i + 1].p], wg(L[i].n), wg(L[i].n)); smooth(L[i], 2); }
       }
       run(pass, 'project', [this.U, this.ustar, l0.p, l0.c, this.vel], wg(nv), wg(nv));
-      run(pass, 'transport', [this.U, this.vel, samp, this.S, this.W[c], this.O[c], H.V, this.S2, this.W[1 - c], this.O[1 - c]], wg(nd), wg(nd));
+      run(pass, 'transport', [this.U, this.vel, samp, this.S, this.W[c], this.O[c], H.V, this.S2, this.W[1 - c], this.O[1 - c], this.celloT, up?.celloT || H.zero], wg(nd), wg(nd));
       this.cur = 1 - c;
       run(pass, 'sharpen', [this.U, this.S2, null, null, this.S], nd / 16, nd / 16);
     }

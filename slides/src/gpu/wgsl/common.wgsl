@@ -19,7 +19,9 @@ struct Stir { a: vec4f, b: vec4f }             // a: xy, velocity xy  b: radius,
 //      how fast cellophane cooks at full heat (cook.wgsl), how much the meniscus pulls the air round a drop (arms)
 // g[11] how much lighter hot water is, how much faster steam comes on glass far past boiling (fierce), how many more
 //      specks it starts at there (sparks), and whether the layer is sealed (1: nothing passes its edges)
-struct Dish { g: array<vec4f, 12>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16> }
+// g[12] how hard cellophane's channels decide where steam boils and condenses (steer: see steer), how freely gas slips
+//      through the gap against water (fingering, 0..1: see forces.wgsl)
+struct Dish { g: array<vec4f, 13>, pours: array<Pour, 16>, stirs: array<Stir, 8>, press: array<vec4f, 16> }
 
 // The glass's temperature, on a grid of its own: r temperature (0 the room, 1 water's boiling point), g how hard the
 // water boils, b how readily steam condenses, a how fast it is warming.
@@ -48,6 +50,11 @@ fn ridgeRate(t: vec4f, ph: f32) -> f32 { return t.y * cos(ph) - t.x * sin(ph); }
 const DEEP = 0.75;
 fn depth(t: vec4f, w: vec4f) -> f32 { return w.x * (1.0 + DEEP * t.w); }
 fn sheetGap(tb: vec4f, ta: vec4f, b: vec4f, a: vec4f) -> f32 { return clamp(1.0 + depth(ta, a) * ridge(ta, a.y) - depth(tb, b) * ridge(tb, b.y), 0.3, 2.0); }
+// Where steam is made and unmade, in cellophane's channels: a bubble's pressure is the gap's 2*sigma/h above the
+// liquid's, so steam squeezed into a shallow is at the higher pressure and condenses first, and in a channel's deep it
+// is at the lower and boils first. As factors on boiling (and, 1 over it, on condensing): 1 on even glass, steer (from
+// U.g[12].x) how hard. So steam gathers in the channels and grows along them, into long bubbles.
+fn steer(sf: f32, c: f32) -> f32 { return exp(clamp(c * (sf - 1.0) / 0.4, -3.0, 3.0)); }
 fn fbm(p0: vec3f) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 4; i++) { s += a * noise3(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 
 // Smooth B-spline lookup from four bilinear taps: hides the grid when magnified.

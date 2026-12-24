@@ -14,6 +14,9 @@ LL.DYES = [
   { id: 'neongreen', name: 'Neon green', t: [.5, 1, .12], glow: 1 }, { id: 'neonpink', name: 'Neon pink', t: [1, .28, .62], glow: 1 },
   { id: 'neonblue', name: 'Neon blue', t: [.3, .62, 1], glow: 1 },
   { id: 'neonorange', name: 'Neon orange', t: [1, .2, .03], glow: 1 }, { id: 'neonaqua', name: 'Neon aqua', t: [.08, 1, .72], glow: 1 },
+  { id: 'peach', name: 'Peach', t: [1, .72, .5] }, { id: 'mint', name: 'Mint', t: [.6, 1, .78] },
+  { id: 'sky', name: 'Sky', t: [.55, .82, 1] }, { id: 'lilac', name: 'Lilac', t: [.82, .64, 1] },
+  { id: 'umber', name: 'Umber', t: [.72, .44, .22] },
 ];
 // Absorbance (rgb), then how much glows. An id that is no dye ('clear') leaves the liquid clear.
 LL.absorb = (id, amount = 1) => { const d = LL.DYES.find((x) => x.id === id); return d ? [...d.t.map((v) => -Math.log(v) * amount), (d.glow || 0) * amount] : [0, 0, 0, 0]; };
@@ -28,6 +31,15 @@ LL.KITS = [
   { name: 'Acid garden', water: ['green', 'yellow', 'magenta', 'lime'], oil: ['clear', 'lime', 'magenta'], cello: [null, [1, .62, .9]], lamp: [1, .92, .8] },
   { name: 'Ink', water: ['blue', 'violet', 'smoke'], oil: ['clear', 'clear', 'blue'], cello: [null], lamp: [1, .92, .82] },
   { name: 'Day-Glo', water: ['neonorange', 'neonpink', 'neonaqua', 'neongreen'], oil: ['neonpink', 'clear', 'neonaqua'], cello: [null, [1, .85, .95]], lamp: [1, .9, .8] },
+  { name: 'Summer of Love', water: ['magenta', 'orange', 'violet', 'yellow'], oil: ['clear', 'lime', 'cyan', 'clear'], cello: [null, [1, .8, .62]], lamp: [1, .88, .72] },
+  { name: 'Sunset', water: ['orange', 'rose', 'crimson', 'honey'], oil: ['clear', 'lilac', 'violet'], cello: [null, [1, .78, .55]], lamp: [1, .84, .64] },
+  { name: 'Aurora', water: ['green', 'teal', 'violet', 'neongreen'], oil: ['clear', 'neonaqua', 'lilac'], cello: [null, [.72, 1, .88]], lamp: [.88, .94, 1] },
+  { name: 'Jewel box', water: ['crimson', 'green', 'blue', 'violet'], oil: ['honey', 'clear', 'yellow', 'clear'], cello: [null, [1, .92, .7]], lamp: [1, .93, .84] },
+  { name: 'Sherbet', water: ['peach', 'mint', 'sky', 'lilac'], oil: ['clear', 'honey', 'rose'], cello: [null, [1, .9, .92]], lamp: [1, .95, .9] },
+  { name: 'Sepia', water: ['honey', 'umber', 'smoke'], oil: ['clear', 'clear', 'honey'], cello: [null, [1, .86, .6]], lamp: [1, .84, .62] },
+  { name: 'Teal & tangerine', water: ['teal', 'cyan', 'cyan'], oil: ['orange', 'honey', 'clear'], cello: [null, [1, .8, .55]], lamp: [.98, .92, .84] },
+  { name: 'Violet & gold', water: ['violet', 'lilac', 'violet'], oil: ['yellow', 'honey', 'clear'], cello: [null, [1, .9, .6]], lamp: [1, .9, .78] },
+  { name: 'Blacklight', water: ['neonblue', 'neonpink', 'neongreen', 'violet'], oil: ['neonaqua', 'clear', 'neonorange'], cello: [null, [.85, .8, 1]], lamp: [.8, .78, 1] },
 ];
 LL.WATER_DYE = 1.4;   // how strongly a bottle of dyed water is dyed (absorbance of its strongest colour, through the gap)
 LL.OIL_DYE = 1;       // and a bottle of oil
@@ -51,8 +63,11 @@ LL.SLIDE = { bead: 10, slump: .7, slumpTime: 4, full: .95, thin: .4, cello: 3.5,
   // Cellophane's ridges: how many across the slide, how deep (against the gap) fresh (cooked, they are 1.75 times as
   // deep: DEEP in common.wgsl), how fast the heat cooks the sheet where the glass is at a full boil (per second: most of
   // it in half a minute), how far a ridge bends out of line as it cooks (radians, all cooked), and how fast they creep
-  // about when hot (radians a second).
-  ridges: { across: [24, 34], cold: .4, cook: .035, bend: 9, creep: .25 },
+  // about when hot (radians a second). steer: how hard the channels decide where steam boils (their deeps) and
+  // condenses (their shallows: see steer in common.wgsl). calm: a layer against cellophane boils this much as fiercely
+  // past boiling (its channels hold the steam in lines, and churned hard they are lost). trapped: how many sausages of
+  // air a sheet catches in its channels as it goes down on liquid.
+  ridges: { across: [24, 34], cold: .4, cook: .035, bend: 9, creep: .25, steer: 1.2, calm: .3, trapped: [6, 12] },
   // Glass far past boiling: steam comes on 1 + fierce times as fast in the bubbles there, and starts at 1 + sparks
   // times as many specks, at 135 degrees and up.
   fierce: 3, sparks: 12,
@@ -77,7 +92,7 @@ LL.SLIDE = { bead: 10, slump: .7, slumpTime: 4, full: .95, thin: .4, cello: 3.5,
   settle: .5, layers: 3, drop: [.01, .03], up: [0, -1], mounts: { '35 mm': [.36, .24], 'Square': [.38, .38], 'Glass': [.46, .46], 'Round': [.44, .44, 1] } };
 
 LL.DEFAULTS = {
-  kit: 'Primaries', auto: false, scene: 1, heat: .6, fan: .45, gap: .5, tension: .5, oilThick: .4, dye: 1, size: .5,
+  kit: 'Primaries', auto: false, scene: 1, heat: .6, fan: .45, gap: .5, tension: .5, finger: .5, oilThick: .4, dye: 1, size: .5,
   brightness: 1, focus: 0, lens: 1, zoom: 1, grain: .25, mount: 'Round', autoPace: .5, autoCook: 120, detail: 'auto',
   speaker: .5, autoMusic: .7, offset: 0, spin: .25, lampOff: .5,
 };
@@ -121,15 +136,19 @@ LL.createShow = (E, set) => {
   // never mix.
   S.sheet = (kind = 'cello', tint) => {
     if (S.slide.stage !== 'open' || E.dishes.length >= LL.SLIDE.layers) return false;
-    press(kind); E.setLayers(E.dishes.length + 1); const d = top(); d.seed(); d.glass = bare(); d.coverage = 0;
+    const under = top(); press(kind); E.setLayers(E.dishes.length + 1); const d = top(); d.seed(); d.glass = bare(); d.coverage = 0;
     // Its ridges run across the slide as it stands in the gate (give or take), and start shallow: the heat works them in.
     d.lay(kind === 'cello' ? { seed: rnd(90), facets: rnd(8, 15), ridges: rnd(...LL.SLIDE.ridges.across), angle: Math.PI / 2 + rnd(-.35, .35), tint: tint || [.97, .96, .91], w: { amp: LL.SLIDE.ridges.cold, ph: rnd(6.283), damp: 0, dph: 0 } } : null);
+    if (kind === 'cello') trap(under);
     return true;
   };
   S.cellophane = (tint) => S.sheet('cello', tint);
   S.glass = () => S.sheet('glass');
   // The cover glass: lowered onto the top layer, it flattens the whole stack.
   S.cover = () => { const s = S.slide; if (s.stage !== 'open') return false; press('glass'); s.stage = 'covering'; return true; };
+  // A sheet going down on liquid catches air in its channels here and there: lengths of them, sausages (where there is
+  // only air already, nothing shows).
+  const trap = (d) => { const [hw, hh] = E.window; for (let i = 0, n = rnd(...LL.SLIDE.ridges.trapped) | 0; i < n; i++) S.drop(d, .5 + rnd(-.85, .85) * hw, .5 + rnd(-.85, .85) * hh, 'trap', null, rnd(.4, 1.2)); };
   // Into the projector (heat on) or out of it. An open slide is covered first: its beads would run.
   S.project = (on = !S.slide.projecting) => { if (on && S.slide.stage === 'open') S.cover(); S.slide.projecting = on; };
 
@@ -138,8 +157,8 @@ LL.createShow = (E, set) => {
   // grow: how many drops' worth (a long press, building one puddle).
   S.drop = (d, x, y, kind, ink, size = .5, grow = 1) => {
     if (!d || x < .02 || y < .02 || x > .98 || y > .98) return;
-    const [a, b] = LL.SLIDE.drop, sealed = !d.glass.open, r = (a + (b - a) * Math.min(1, size)) * Math.sqrt(Math.max(1, size) * grow) * (sealed ? .7 : 1) * (kind === 'dye' ? .4 : 1);
-    S.queued.push([d, { x0: x, y0: y, x, y, r, type: { oil: 1, air: 4, alcohol: 5, dye: 6 }[kind] || 3, amount: 1, seed: rnd(99), color: ink || [0, 0, 0, 0] }]);
+    const [a, b] = LL.SLIDE.drop, sealed = !d.glass.open, r = (a + (b - a) * Math.min(1, size)) * Math.sqrt(Math.max(1, size) * grow) * (sealed ? .7 : 1) * (kind === 'dye' ? .4 : kind === 'trap' ? 1.8 : 1);
+    S.queued.push([d, { x0: x, y0: y, x, y, r, type: { oil: 1, air: 4, alcohol: 5, dye: 6, trap: 7 }[kind] || 3, amount: 1, seed: rnd(99), color: ink || [0, 0, 0, 0] }]);
     if (sealed) S.pushes.push({ d, x, y, r: r * 1.4, rate: 2.2, life: .3 });
   };
 
@@ -148,6 +167,10 @@ LL.createShow = (E, set) => {
   // a few more (and a little wider) the longer you hold.
   S.hand = (d, x, y, kind, ink, size, k = 0) => {
     const [a, b] = LL.SLIDE.drop, r0 = (a + (b - a) * Math.min(1, size)) * (kind === 'dye' ? .4 : 1);
+    if (kind === 'air' && (d.sheet || E.dishes[E.dishes.indexOf(d) + 1]?.sheet)) {   // against cellophane: air runs into its channels
+      for (let i = 0, n = 1 + rnd(2 + Math.min(k, 4)) | 0; i < n; i++) S.drop(d, x + rnd(-1, 1) * r0 * .8, y + rnd(-1, 1) * r0 * .8, 'trap', null, Math.max(.4, size) * rnd(.8, 1.4));
+      return;
+    }
     if (kind === 'air') {
       // Each bubble clear of the others, a film of liquid between (touching, two bubbles would be one).
       const w = (.015 + .025 * size) * (1 + .25 * Math.min(k, 6)), put = [], rad = (z) => (a + (b - a) * z) * (d.glass.open ? 1 : .7);
@@ -279,7 +302,7 @@ LL.createShow = (E, set) => {
       const w = d.sheet?.w;
       if (w) { const hot = Math.max(0, Math.min(1, (E.heat.max - .35) / .75)); w.dph = LL.SLIDE.ridges.creep * hot; w.ph += w.dph * dt; }
     }
-    if (s.stage === 'covering' && !settling) s.stage = 'sealed';
+    if (s.stage === 'covering' && !settling) { s.stage = 'sealed'; if (top().sheet) trap(top()); }   // (the glass coming down would squeeze it small)
 
     // Your hands.
     for (const [id, u] of S.user) {
@@ -335,7 +358,7 @@ LL.createShow = (E, set) => {
     // held lately) it may boil a little more, so the steam builds to that first. Where there is too little cooler steam
     // to condense it all (a slide hot all over), the steam it can't lose raises the pressure in the sealed gap, and with
     // it the boiling point: it boils less instead.
-    const r = G?.ref;
+    const r = G?.ref, calm = d && (d.sheet || E.dishes[E.dishes.indexOf(d) + 1]?.sheet) ? LL.SLIDE.ridges.calm : 1;
     const st = d?.steam, room = r ? Math.max(0, Math.min(1, 1 - Math.max(0, r - (d?.coverage ?? 0)) / r / LL.SLIDE.steam)) : 0;
     const B = st?.boil || 0, C = st?.condense || 0, M = LL.SLIDE.condense;
     // Off the boil (out of the gate, or the lamp turned down), steam just condenses, at its own rate.
@@ -347,7 +370,7 @@ LL.createShow = (E, set) => {
       // and oil much more (thinWater, thinOil, per unit of temperature).
       drag: 320, visc: .00002, sigmaOil: sig * .65, sigmaGas: sig, gravity: upright ? 6 : 0, marangoni: .15, boil, condense, fix: LL.SLIDE.fix * err / Math.max(v || 1, .02),
       // meniscus: how hard the curve of each edge across the gap pulls bubbles and oil toward the heat (see forces.wgsl).
-      meniscus: 2000, arms: LL.SLIDE.arms, convect: LL.SLIDE.convect, channel: .02, fierce: LL.SLIDE.fierce, sparks: LL.SLIDE.sparks, cook: LL.SLIDE.ridges.cook, bend: LL.SLIDE.ridges.bend, sealed: G && !G.open && G.still > .6 ? 1 : 0, up: S.gateToSlide(LL.SLIDE.up), oilVisc: 1.5 + 8 * set.oilThick, thinWater: 1.2, thinOil: 2.3, cold: 20, expand: .3, nucleate: .008,
+      meniscus: 2000, arms: LL.SLIDE.arms, convect: LL.SLIDE.convect, channel: .02, fierce: LL.SLIDE.fierce * calm, sparks: LL.SLIDE.sparks * calm, steer: LL.SLIDE.ridges.steer, finger: set.finger, cook: LL.SLIDE.ridges.cook, bend: LL.SLIDE.ridges.bend, sealed: G && !G.open && G.still > .6 ? 1 : 0, up: S.gateToSlide(LL.SLIDE.up), oilVisc: 1.5 + 8 * set.oilThick, thinWater: 1.2, thinOil: 2.3, cold: 20, expand: .3, nucleate: .008,
       dye: set.dye, gap: .6 + .9 * set.gap,
       // Alcohol in the water: it pulls a third as hard as water does (alcSoft: how much tension it takes away, all
       // alcohol), so where it meets water the edge is dragged toward the water (alcMarangoni); it boils at 78 °C

@@ -79,7 +79,7 @@ LL.boot = (E) => {
   const pct = (v) => `${Math.round(v * 100)}%`, secs = (v) => `${Math.round(v)} s`;
   // [key, label, min, max, step, format]
   const GROUPS = [
-    ['Slide', [['heat', 'Lamp heat', 0, 1, .01, pct], ['lampOff', 'Lamp off centre', 0, 1, .01, (v) => v < .01 ? 'Centred' : pct(v)], ['spin', 'Turn', 0, 1, .01, (v) => v < .01 ? 'Still' : `${(v * LL.SLIDE.spin).toFixed(1)} rpm`], ['fan', 'Fan', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['gap', 'Gap', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct],
+    ['Slide', [['heat', 'Lamp heat', 0, 1, .01, pct], ['lampOff', 'Lamp off centre', 0, 1, .01, (v) => v < .01 ? 'Centred' : pct(v)], ['spin', 'Turn', 0, 1, .01, (v) => v < .01 ? 'Still' : `${(v * LL.SLIDE.spin).toFixed(1)} rpm`], ['fan', 'Fan', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['gap', 'Gap', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct], ['finger', 'Fingering', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['oilThick', 'Oil thickness', 0, 1, .01, pct],
       ['dye', 'Dye strength', .2, 1.8, .01, pct], ['size', 'Drop size', .05, 1, .01, pct]]],
     ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, pct], ['autoMusic', 'Follows music', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)]]],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['focus', 'Focus', 0, 1, .01, (v) => v < .01 ? 'Sharp' : pct(v)], ['lens', 'Edges', 0, 2.5, .01, pct],

@@ -10,6 +10,9 @@
 @group(0) @binding(7) var sOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var wOut: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(9) var oOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(10) var cB: texture_2d<f32>;   // the cellophane under this layer (blank for glass)
+@group(0) @binding(11) var cA: texture_2d<f32>;   // and over it
+fn sg(p: vec2f) -> f32 { return sheetGap(textureSampleLevel(cB, samp, p, 0.0), textureSampleLevel(cA, samp, p, 0.0), U.g[8], U.g[9]); }
 
 // Catmull-Rom from nine bilinear taps, clamped to the local range: keeps edges sharp without ringing.
 fn catrom(t: texture_2d<f32>, uv: vec2f) -> vec4f {
@@ -110,8 +113,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let wetR = smoothstep(0.55, 0.9, lq / 8.0); alr = max(alr / max(lq, 1e-3), clamp(S.a, 0.0, 1.0));
   let stm = 1.0 - clamp(S.b, 0.0, 1.0);   // into steam only, never air (see forces.wgsl)
-  let vap = steam(Hh, alr) * stm;
-  let k = wetR * fire(Hh, U.g[11].y) * (U.g[2].z * vap - U.g[2].w * Hh.b * stm) + U.g[5].z * Hh.a + U.g[10].x;
+  let sf = sg(uv); let bw = steer(sf, U.g[12].x);   // the forces kernel's own, in cellophane's channels
+  let vap = steam(Hh, alr) * stm * bw;
+  let k = wetR * fire(Hh, U.g[11].y) * (U.g[2].z * vap - U.g[2].w * Hh.b * stm / bw) + U.g[5].z * Hh.a + U.g[10].x;
   let g0 = S.g; S.g = clamp(S.g + dt * k * S.g * (1.0 - S.g), 0.0, 1.0);
   if (S.g > g0) { S.b = S.b * g0 / S.g; }
   // Alcohol: carried in the water the same way, past its edges too, and it mixes in far faster than dye spreads.
@@ -140,6 +144,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       S.r = mix(S.r, 0.0, m); S.g = mix(S.g, 0.0, m); W = mix(W, col, m * (1.0 - w0)) + col * (m * w0 * amt * 0.6);
     }
     else if (ty == 4) { S.r = mix(S.r, 0.0, m); S.g = mix(S.g, 1.0, m); S.b = mix(S.b, 1.0, m); }    // a pocket of air
+    else if (ty == 7) {   // air caught in cellophane's channels: only where the channel is deep, so a length of it, a sausage
+      let mm = m * smoothstep(1.0, 1.16, sf);
+      S.r = mix(S.r, 0.0, mm); S.g = mix(S.g, 1.0, mm); S.b = mix(S.b, 1.0, mm);
+    }
   }
 
   // Boiling: steam starts at specks on the glass in hot water (never in oil, which boils far hotter). Every fifth of a
@@ -152,7 +160,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
       let gc = cell + vec2f(f32(x), f32(y)); let h = hash2(gc * 1.37 + vec2f(ep * 0.618, ep * 1.71)); let c2 = (gc + 0.15 + 0.7 * h) * cs;
       let hb = textureSampleLevel(hTex, samp, c2, 0.0).g;
-      if (hb > 0.0 && hash1(gc * 2.11 + vec2f(ep * 0.37, 5.0)) < hb * U.g[5].w * (1.0 + U.g[11].z * smoothstep(1.0, 1.45, textureSampleLevel(hTex, samp, c2, 0.0).r))) {
+      if (hb > 0.0 && hash1(gc * 2.11 + vec2f(ep * 0.37, 5.0)) < hb * U.g[5].w * (1.0 + U.g[11].z * smoothstep(1.0, 1.45, textureSampleLevel(hTex, samp, c2, 0.0).r)) * steer(sg(c2), U.g[12].x)) {
         // Below water's boiling point, only where there is alcohol to boil.
         let s2 = textureSampleLevel(sIn, samp, c2, 0.0); let T2 = textureSampleLevel(hTex, samp, c2, 0.0).r;
         if (waterOf(s2) > 0.7 && (T2 >= 1.0 || s2.a > 0.15)) {
