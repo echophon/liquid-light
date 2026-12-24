@@ -63,7 +63,7 @@ LL.boot = (E) => {
       if (pose.layer >= n) { pose.layer = n - 1; syncTray(); }
     }
     const boiling = h.boil > .05, warm = h.max > .25;
-    $('hint').textContent = set.auto ? (open ? 'The autopilot is making a slide.' : hot ? 'The autopilot is projecting it.' : 'The autopilot is changing slides.')
+    $('hint').textContent = set.auto ? (open ? (S.auto.phase === 'build' ? 'The autopilot is dropping liquid.' : 'Lay sheets or drop more as you like, then cover it: the autopilot projects it.') : hot ? 'The autopilot is playing the slide.' : s.stage === 'covering' ? 'The cover glass is settling: the drops spread.' : 'Out of the projector: the autopilot leaves it to you.')
       : open ? (n > 1 ? `Layer ${n}, on ${E.dishes[n - 1].sheet ? 'cellophane' : 'glass'}: drop more, lay another sheet, or cover it.` : 'Drop water, oil, alcohol or dye on the bare glass, then cover it.')
       : s.stage === 'covering' ? 'The cover glass is settling: the drops spread.'
       : !hot ? (warm ? 'Out of the projector, cooling.' : 'Project it: the lamp’s heat sets it moving.')
@@ -81,7 +81,7 @@ LL.boot = (E) => {
   const GROUPS = [
     ['Slide', [['heat', 'Lamp heat', 0, 1, .01, pct], ['lampOff', 'Lamp off centre', 0, 1, .01, (v) => v < .01 ? 'Centred' : pct(v)], ['spin', 'Turn', 0, 1, .01, (v) => v < .01 ? 'Still' : `${(v * LL.SLIDE.spin).toFixed(1)} rpm`], ['fan', 'Fan', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)], ['gap', 'Gap', 0, 1, .01, pct], ['tension', 'Surface tension', 0, 1, .01, pct], ['oilThick', 'Oil thickness', 0, 1, .01, pct],
       ['dye', 'Dye strength', .2, 1.8, .01, pct], ['size', 'Drop size', .05, 1, .01, pct]]],
-    ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, pct], ['autoCook', 'Each slide', 30, 240, 5, secs], ['autoMusic', 'Follows music', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)]]],
+    ['Autopilot', [['autoPace', 'Pace', 0, 1, .01, pct], ['autoMusic', 'Follows music', 0, 1, .01, (v) => v < .01 ? 'Off' : pct(v)]]],
     ['Light', [['brightness', 'Lamp', .4, 1.8, .01, pct], ['focus', 'Focus', 0, 1, .01, (v) => v < .01 ? 'Sharp' : pct(v)], ['lens', 'Edges', 0, 2.5, .01, pct],
       ['zoom', 'Zoom', .8, 3, .01, (v) => `${(+v).toFixed(2)}×`], ['grain', 'Screen grain', 0, 1, .01, pct]]],
     ['Music', [['speaker', 'Speaker', 0, 2, .01, (v) => v < .01 ? 'Off' : pct(v)], ['offset', 'Speaker delay', -150, 150, 5, (v) => +v === 0 ? 'In sync' : `${v > 0 ? '+' : ''}${v} ms`]]],
@@ -112,7 +112,7 @@ LL.boot = (E) => {
   $('reset').addEventListener('click', () => { Object.assign(set, LL.DEFAULTS, { kit: set.kit, auto: set.auto }); E.setTier(tierOf()); sync(); save(); });
   const act = {
     auto() { set.auto = !set.auto; if (set.auto) S.autoOn(); sync(); save(); },
-    fresh() { if (set.auto) S.autoNew(); else S.newSlide(); },
+    fresh() { S.newSlide(); if (set.auto) S.autoOn(); },
     gel() { if (!S.cellophane()) return; pose.layer = E.dishes.length - 1; syncTray(); },
     sheet() { if (!S.glass()) return; pose.layer = E.dishes.length - 1; syncTray(); },
     cover() { S.cover(); }, lamp() { S.project(); },

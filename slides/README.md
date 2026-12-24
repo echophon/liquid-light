@@ -9,8 +9,8 @@ look settles. Open `/slides/` on the same server as the main show (`npm start`, 
 1. **Drops on the bare glass.** Water, rubbing alcohol or raw dye (food colouring), each from the bottles in the tray. A drop wets the
    glass and slumps into a low puddle over a few seconds. Drops from your hand land a little off where you aim, a little
    bigger or smaller, and now and then splash off a droplet beside them; hold still and each drop lands in the last, so
-   the puddle grows. *Air* drops a clump of bubbles into the liquid, more the longer you hold. The autopilot builds its
-   layers from raw dye and oil, which never mix, with a little alcohol and water.
+   the puddle grows. *Air* drops a clump of bubbles into the liquid, more the longer you hold. The autopilot drops a
+   layer of raw dye and oil (which never mix), with a little alcohol and water, onto an empty top layer.
 2. **A sheet over them (optional, up to two).** *Glass* sinks onto the liquid until it fills the gap to the slide's
    edges, or, short of liquid, until it has spread about 17 times. Air trapped between drops is squeezed to small
    bubbles. As the liquid spreads, its dye lags behind (each colour by its own amount). So drops keep dark cores and grow
@@ -47,7 +47,7 @@ collapse several times as fast. A cold tip collapses the steam under it and stif
 Play a track (Controls → Music → Track…, the M key, or drop an audio file on the slide), or the microphone. It works as in the liquid light show, cut down to one slide:
 
 - **The speaker.** The slide sits on a speaker cone. The bass presses the middle of the glass in and lets it up, so the liquid breathes outward and back. The mids rock it side to side about a slowly turning axis. The glass presses in on the kick but lifts slowly: air drawn in fast behind a lifting glass fingers into the liquid, which would shred every edge. *Speaker* sets how hard, up to 200%; *Speaker delay* lines it up with what you hear.
-- **The autopilot follows the groove** (Autopilot → *Follows music*). It builds and plays busier when the music is full and calmer in a breakdown. Its drops and hands wait for the next beat, hard beats bring a fingertip down on the glass, and a surge sets off a burst of hands, or brings the slide change if the slide has cooked a while.
+- **The autopilot follows the groove** (Autopilot → *Follows music*). It builds and plays busier when the music is full and calmer in a breakdown. Its drops and hands wait for the next beat, hard beats bring a fingertip down on the glass, and a surge sets off a burst of hands. The slide is yours: the autopilot never starts a new one or lays a sheet. It drops liquid onto an empty top layer, projects the slide once you cover it, and plays it for as long as you leave it on.
 - **Recordings take the sound**, held back by the same delay so it stays in step with the picture.
 
 ## How it works

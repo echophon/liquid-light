@@ -164,7 +164,7 @@ LL.createShow = (E, set) => {
   };
 
   /* ----- the autopilot: it makes a slide, cooks it in the projector, then changes it ----- */
-  const A = S.auto = { phase: 'start', t: 0, queue: [], clock: 0 };
+  const A = S.auto = { phase: 'idle', t: 0, queue: [], clock: 0 };
   // Where the drops of one layer go: scattered, gathered in the middle, a spray of dots, or a big pair side by side.
   const compose = () => {
     const K = kit(), [hw, hh] = E.window, m = .05, out = [];
@@ -189,50 +189,44 @@ LL.createShow = (E, set) => {
     for (const p of out.filter((p) => p.kind === 'water' && Math.random() < .6)) out.push({ ...p, kind: 'dye', size: rnd(.5, 1.2), ink: ink('dye'), x: p.x + rnd(-.01, .01), y: p.y + rnd(-.01, .01) });
     return out;
   };
-  // A slide's worth of moves, [when, what], on the autopilot's own clock.
-  const plan = () => {
-    const K = kit(), q = [], have = E.dishes.length, want = Math.max(have, pick([1, 1, 1, 2, 2, 3])); let t = .5;
-    for (let L = have - 1; L < want; L++) {
-      if (L >= have) { const cello = Math.random() < .6, tint = pick(K.cello); q.push([t, () => cello ? S.cellophane(tint) : S.glass()]); t += 1.4; }
-      for (const p of compose()) { q.push([t, () => S.drop(top(), p.x, p.y, p.kind, p.ink, p.size)]); t += rnd(.1, .4); }
-      t += .5;
-    }
-    q.push([t + .3, () => S.cover()]); q.push([t + 3, () => S.project(true)]);
-    return q;
-  };
-  // Picking up where you left the slide: an open one is built on, a covered one goes in the projector.
-  S.autoOn = () => { if (S.slide.stage === 'open') { A.queue = plan(); A.t = 0; A.phase = 'build'; } else { S.project(true); A.phase = 'cook'; A.t = 0; A.cook = set.autoCook * rnd(.8, 1.2); } };
-  S.autoNew = () => { A.phase = 'start'; };
+  // One layer's worth of drops, [when, what], on the autopilot's own clock: onto whatever layer is on top. The slide,
+  // its sheets and its cover are yours; the autopilot only adds drops to an empty one, and plays what you've built.
+  const plan = () => { const q = []; let t = .5; for (const p of compose()) { q.push([t, () => S.drop(top(), p.x, p.y, p.kind, p.ink, p.size)]); t += rnd(.1, .4); } return q; };
+  S.autoOn = () => { A.phase = 'idle'; A.layers = E.dishes.length; };
+  // Whether a sheet is still coming down on the layer under it (within a percent is down).
+  const settling = () => E.dishes.some((d) => !d.glass.open && Math.abs(d.glass.h - d.glass.target) > .01 * d.glass.target);
   // With music on, how closely the autopilot follows it (0..1), and its moves: they wait for the next hit (never more
   // than wait seconds), strong hits are a fingertip on the glass, and a surge is a burst of hands, or the slide change.
   const follow = () => S.music.groove.on ? set.autoMusic : 0;
   const tap = (k = 1) => { const [hw, hh] = E.window; S.dents.push({ x: .5 + rnd(-.6, .6) * hw, y: .5 + rnd(-.6, .6) * hh, r: rnd(.03, .06), depth: 0, target: k, hold: rnd(.08, .25), k: 14 }); };
   const perform = (dt) => {
-    const g = S.music.groove, m = follow(), P = LL.GROOVE, sp = (.4 + 1.6 * set.autoPace) * (1 + m * (g.pace - 1));
-    if (A.phase === 'start') { S.newSlide(); A.queue = plan(); A.t = 0; A.phase = 'build'; }
-    if (A.phase === 'build') {
-      A.t += dt * sp;
-      // On the beat: what is due waits for the next hit, or until it has waited long enough.
-      const late = A.queue.length ? A.t - A.queue[0][0] : 0, go = !m || g.hit || late > P.wait * sp * m;
-      if (go) while (A.queue.length && A.queue[0][0] <= A.t) A.queue.shift()[1]();
-      if (!A.queue.length) { A.phase = 'cook'; A.t = 0; A.cook = set.autoCook * rnd(.8, 1.2); }
-    } else if (A.phase === 'cook') {
-      A.t += dt;
-      // Now and then a hand: a fingertip pressed on the glass and let go (the gap snaps back and air fingers in), or a hot
-      // tip held to one spot.
-      if (m && g.hit > P.accent && Math.random() < m * .35 && S.time - (A.tapped ?? -9) > .5) { A.tapped = S.time; tap(.5 + .5 * g.hit); }
-      if (m && g.surge) {
-        if (A.t > A.cook * .45) A.phase = 'out';   // a big moment in the music: the slide change comes on it
-        else { for (let i = 0, n = 2 + rnd(2) | 0; i < n; i++) tap(); const [hw, hh] = E.window; S.heats.push({ x: .5 + rnd(-.5, .5) * hw, y: .5 + rnd(-.5, .5) * hh, r: rnd(.025, .04), rate: .2, life: rnd(2, 4) }); }
+    const g = S.music.groove, m = follow(), P = LL.GROOVE, sp = (.4 + 1.6 * set.autoPace) * (1 + m * (g.pace - 1)), sl = S.slide;
+    // An open slide: an empty top layer gets a layer's worth of drops, then the autopilot waits for you to cover it.
+    if (sl.stage === 'open') {
+      // (A sheet you lay is a new empty layer on top: it gets its drops too, once the sheet has settled.)
+      if (A.layers !== E.dishes.length && !settling()) { A.layers = E.dishes.length; A.phase = 'idle'; }
+      if (A.phase !== 'build' && A.phase !== 'wait' && !settling()) { A.queue = top().coverage < .03 ? plan() : []; A.t = 0; A.phase = A.queue.length ? 'build' : 'wait'; }
+      if (A.phase === 'build') {
+        A.t += dt * sp;
+        // On the beat: what is due waits for the next hit, or until it has waited long enough.
+        const late = A.queue.length ? A.t - A.queue[0][0] : 0, go = !m || g.hit || late > P.wait * sp * m;
+        if (go) while (A.queue.length && A.queue[0][0] <= A.t) A.queue.shift()[1]();
+        if (!A.queue.length) A.phase = 'wait';
       }
-      A.clock -= dt * sp; if (A.clock <= 0 && (!m || g.hit || A.clock < -P.wait * m)) {
-        A.clock = rnd(6, 16); const [hw, hh] = E.window, x = .5 + rnd(-.7, .7) * hw, y = .5 + rnd(-.7, .7) * hh;
-        if (Math.random() < .5) S.dents.push({ x, y, r: rnd(.03, .07), depth: 0, target: 1, hold: rnd(.4, 1.6), k: rnd(3, 7) });
-        else S.heats.push({ x, y, r: rnd(.02, .04), rate: .15, life: rnd(1.5, 4) });
-      }
-      if (A.t > A.cook && A.phase === 'cook') A.phase = 'out';
-    } else if (A.phase === 'out') {   // the slide change: dark for a moment
-      S.dim = Math.min(1, S.dim + dt / .5); if (S.dim >= 1) A.phase = 'start';
+      return;
+    }
+    if (sl.stage !== 'sealed') return;   // the cover still settling
+    // Covered: into the projector once (taken out after, it stays out), then play it for as long as you let it.
+    if (A.phase !== 'cook') { A.phase = 'cook'; A.t = 0; if (!sl.projecting) S.project(true); }
+    A.t += dt;
+    // Now and then a hand: a fingertip pressed on the glass and let go (the gap snaps back and air fingers in), or a hot
+    // tip held to one spot. A strong hit is a fingertip; a surge in the music, a burst of hands.
+    if (m && g.hit > P.accent && Math.random() < m * .35 && S.time - (A.tapped ?? -9) > .5) { A.tapped = S.time; tap(.5 + .5 * g.hit); }
+    if (m && g.surge) { for (let i = 0, n = 2 + rnd(2) | 0; i < n; i++) tap(); const [hw, hh] = E.window; S.heats.push({ x: .5 + rnd(-.5, .5) * hw, y: .5 + rnd(-.5, .5) * hh, r: rnd(.025, .04), rate: .2, life: rnd(2, 4) }); }
+    A.clock -= dt * sp; if (A.clock <= 0 && (!m || g.hit || A.clock < -P.wait * m)) {
+      A.clock = rnd(6, 16); const [hw, hh] = E.window, x = .5 + rnd(-.7, .7) * hw, y = .5 + rnd(-.7, .7) * hh;
+      if (Math.random() < .5) S.dents.push({ x, y, r: rnd(.03, .07), depth: 0, target: 1, hold: rnd(.4, 1.6), k: rnd(3, 7) });
+      else S.heats.push({ x, y, r: rnd(.02, .04), rate: .15, life: rnd(1.5, 4) });
     }
   };
   S.heats = [];   // hot tips the autopilot holds to the glass
@@ -304,8 +298,8 @@ LL.createShow = (E, set) => {
         if (u.drip <= 0) { u.drip = .45; u.held = (u.held ?? -1) + 1; S.hand(sealed ? E.dishes[Math.min(u.layer ?? 99, E.dishes.length - 1)] : top(), p[0], p[1], u.tool, u.ink, set.size * 1.2, u.held); }
       }
     }
-    if (set.auto) perform(dt); else S.dim = 0;
-    if (A.phase !== 'out') S.dim = Math.max(0, S.dim - dt / .7);
+    if (set.auto) perform(dt);
+    S.dim = Math.max(0, S.dim - dt / .7);
 
     // A fingertip on the glass bends it in, pushing liquid out from under it; let go, the glass springs back and draws
     // it in again, and where gas is nearest, gas comes first, in fingers. Every layer feels it.
